@@ -1,2 +1,2 @@
-### askcos-optimizer
-multi-objective optimization
+# ASKCOS-optimizer
+### atom economy, cost, number of steps
