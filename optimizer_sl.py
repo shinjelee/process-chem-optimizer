@@ -1325,3 +1325,6 @@ opt_tree = opt.optimize_on_graph()
 
 with open(os.path.join(test_data, "result.json"), "r") as f:
     expected = json.load(f)
+
+# from askcos.utilities.testing import assert_almost_equal
+# assert_almost_equal(opt_tree, expected)
