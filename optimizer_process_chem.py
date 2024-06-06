@@ -1,5 +1,5 @@
 """
-From scratch
+start from scratch
 """
 import collections
 import os
@@ -21,21 +21,22 @@ class ReactionGraphOptimizer:
     def __init__(self, condition_recommender=None, evaluator=None, scscorer=None, **kwargs):
         self.condition_recommender = condition_recommender
         self.evaluator = evaluator
-        self.scscorer = scscorer        # synthetic complexity score 1-5
+        self.scscorer = scscorer  # synthetic complexity score 1-5, remove later, no need for this work
 
         self.graph = None
-        self.rxn_dict = None            # reactions dictionary
-        self.target_list = None         # targets list
-        self.start_set = None           # starting materials set
-        self.encoded_rxn_dict = None    # encoded reactions dictionary
-        self.cond_dict = None           # reaction conditions dictionary
+        self.rxn_dict = None  # reactions dictionary
+        self.target_list = None  # targets list
+        self.start_set = None  # starting materials set
+        self.encoded_rxn_dict = None  # encoded reactions dictionary
+        self.cond_dict = None  # reaction conditions dictionary
 
     def load(self):
         """
         Load necessary models:
-            condition recommender
-            solvent scorer
-            PMI calculator
+            condition recommender = v2
+            evaluator = graph2smiles
+            solvent scorer = lookup table
+            PMI calculator = simple mathematical expression
         """
         if self.condition_recommender is None:
             # use the version that returns conditions separately (V1)
@@ -49,6 +50,7 @@ class ReactionGraphOptimizer:
             )
 
         if self.evaluator is None:
+            # template_free neural network (WLN) -> graph2smiles
             from askcos.synthetic.evaluation.evaluator import Evaluator
             self.evaluator = Evaluator()
 
@@ -79,8 +81,8 @@ class ReactionGraphOptimizer:
                 rxn = node["id"]
                 if rxn not in self.rxn_dict:
                     self.rxn_dict[rxn] = {}
-                rcts = rxn.split(">>")[0]   # reactants
-                prd = rxn.split(">>")[1]    # product
+                rcts = rxn.split(">>")[0]  # reactants
+                prd = rxn.split(">>")[1]  # product
                 for rct in rcts.split("."):
                     self.rxn_dict[rxn][rct] = -1
                 self.rxn_dict[rxn][prd] = 1
@@ -97,7 +99,7 @@ class ReactionGraphOptimizer:
         if self.condition_recommender is None or self.evaluator is None:
             self.load()
 
-        # Label reactions
+        # label reactions
         i = 0
         rxn_le = {}
         encoded_rxn_dict = {}
@@ -109,15 +111,15 @@ class ReactionGraphOptimizer:
         cond_dict = collections.defaultdict(list)
         for key, value in tqdm(encoded_rxn_dict.items()):
             rxn = rxn_le[key]
-            rsmi = rxn.split(">>")[0]   # reactants
-            psmi = rxn.split(">>")[1]   # product
+            rsmi = rxn.split(">>")[0]  # reactants
+            psmi = rxn.split(">>")[1]  # product
             uncleaned_contexts = self.condition_recommender.get_n_conditions(
                 rxn,
                 n=1,
                 return_separate=True
-            )   # ten conditions (contexts)
+            )  # ten conditions (contexts)
             contexts = self.condition_recommender.postprocess(uncleaned_contexts)
-            contexts = clean_contexts(contexts)     # prepare for evaluator
+            contexts = clean_contexts(contexts)  # prepare for evaluator
             try:
                 eval_result = self.evaluator.evaluate(rsmi, psmi, contexts)
             except Exception as e:
@@ -136,20 +138,40 @@ class ReactionGraphOptimizer:
         self.encoded_rxn_dict = encoded_rxn_dict
         self.cond_dict = cond_dict
 
+    def optimize_on_graph(self, weights=None):
+        """
+        :param weights: (0.25, 0.25, 0.25, 0.25)
+        :return:
+        """
+        weights = weights or [0.25, 0.25, 0.25, 0.25]
 
-test_data = os.path.join(os.path.dirname(__file__), "test_data")
+        if self.scscorer is None:
+            self.load()
 
-"""Test the reaction graph optimizer"""
-targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
+        # real code
+        num_rxns = len(self.encoded_rxn_dict)
+        rxn_le = {}
+        i = 0
+        for key, value in self.rxn_dict.items():
+            rxn_le[i] = key
+            i += 1
 
-# edges -> links; from -> source; to -> target; add ("directed":true,"multigraph":false,"graph":{},)
-with open(os.path.join(test_data, "network.json"), "r") as f:
-    graph = json.load(f)
 
-opt = ReactionGraphOptimizer()
-opt.load()
-opt.preprocess_graph(targets, graph)
-opt.predict_conditions_and_evaluate()
+if __name__ == "__main__":
+    test_data = os.path.join(os.path.dirname(__file__), "test_data")
 
-with open(os.path.join(test_data, "result.json"), "r") as f:
-    expected = json.load(f)
+    """Test the reaction graph optimizer"""
+    targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
+    # targets = ["COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1"]
+
+    # edges -> links; from -> source; to -> target; add ("directed":true,"multigraph":false,"graph":{},)
+    with open(os.path.join(test_data, "test_graph.json"), "r") as f:
+        graph = json.load(f)
+
+    opt = ReactionGraphOptimizer()
+    opt.load()
+    opt.preprocess_graph(targets, graph)
+    opt.predict_conditions_and_evaluate()
+
+    with open(os.path.join(test_data, "result.json"), "r") as f:
+        expected = json.load(f)
