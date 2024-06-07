@@ -19,6 +19,7 @@ from askcos.utilities.io.logger import MyLogger
 
 class ReactionGraphOptimizer:
     def __init__(self, condition_recommender=None, evaluator=None, scscorer=None, **kwargs):
+        """Initialize"""
         self.condition_recommender = condition_recommender
         self.evaluator = evaluator
         self.scscorer = scscorer  # synthetic complexity score 1-5, remove later, no need for this work
@@ -34,7 +35,7 @@ class ReactionGraphOptimizer:
         """
         Load necessary models:
             condition recommender = v2
-            evaluator = graph2smiles
+            evaluator = WLN or graph2smiles
             solvent scorer = lookup table
             PMI calculator = simple mathematical expression
         """
@@ -61,7 +62,7 @@ class ReactionGraphOptimizer:
 
     def preprocess_graph(self, targets, graph):
         """
-        Preprocess the tree builder graph to extract necessary data and return
+        Preprocess the tree builder graph to extract necessary data
 
         Args:
             targets (list): list of target molecules' SMILES
@@ -115,11 +116,11 @@ class ReactionGraphOptimizer:
             psmi = rxn.split(">>")[1]  # product
             uncleaned_contexts = self.condition_recommender.get_n_conditions(
                 rxn,
-                n=1,
+                n=10,
                 return_separate=True
             )  # ten conditions (contexts)
-            contexts = self.condition_recommender.postprocess(uncleaned_contexts)
-            contexts = clean_contexts(contexts)  # prepare for evaluator
+            contexts = self.condition_recommender.postprocess(uncleaned_contexts)  # to names (solv, catal, reag)
+            contexts = clean_contexts(contexts)  # prepare for forward evaluator
             try:
                 eval_result = self.evaluator.evaluate(rsmi, psmi, contexts)
             except Exception as e:
