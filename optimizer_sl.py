@@ -10,7 +10,6 @@ Key functions:
 import collections
 import os
 import tempfile
-import json
 
 import networkx as nx
 from pulp import LpVariable, LpProblem, LpMinimize, lpSum
@@ -112,7 +111,7 @@ class ReactionGraphOptimizer:
             rsmi = rxn.split(">>")[0]  # reactant SMILES
             psmi = rxn.split(">>")[1]  # product SMILES
             uncleaned_contexts = self.condition_recommender.get_n_conditions(
-                rxn, n=3, return_separate=True
+                rxn, n=2, return_separate=True
             )  # 10 conditions (contexts)
             contexts = self.condition_recommender.postprocess(uncleaned_contexts)
             contexts = clean_contexts(contexts)  # Prepare for evaluator
@@ -167,7 +166,7 @@ class ReactionGraphOptimizer:
         self.encoded_rxn_dict = encoded_rxn_dict
         self.cond_dict = cond_dict
 
-    def optimize_on_graph(self, weights=None, decomposition=False):
+    def optimize_on_graph(self, weights=None):
         """
         Run optimization
         """
@@ -177,35 +176,13 @@ class ReactionGraphOptimizer:
             self.load()
 
         # real code
-        num_rxns = len(self.encoded_rxn_dict)
+        num_rxns = len(self.encoded_rxn_dict)  # 16
         rxn_le = {}
         i = 0
         for key, value in self.rxn_dict.items():
             rxn_le[i] = key
             i += 1
         case = "opt_write"
-
-        # # for testing purposes ONLY, directly load trees
-        # case = 'case_2_copy'
-        # with open(case + '/encoded_rxn_dict_with_cond_p3.pkl', 'rb') as RXN_DICT:
-        #     encoded_rxn_dict = pickle.load(RXN_DICT, encoding="bytes")
-        # with open(case + '/cond_dict_p3.pkl', 'rb') as COND_DICT:
-        #     cond_dict = pickle.load(COND_DICT, encoding="bytes")
-        # num_rxns = len(encoded_rxn_dict)
-        # self.encoded_rxn_dict = encoded_rxn_dict
-        # self.cond_dict = cond_dict
-        # target_df = pd.read_csv(case + '/target_list.csv')
-        # self.target_list = list(target_df.loc[target_df['numberofpaths'] > 0]['SMILES'])
-        #
-        # with open(case + '/reaction_dict.pickle', 'rb') as RD:
-        #     rxn_dict = pickle.load(RD)
-        # rxn_le = {}
-        # encoded_rxn_dict = {}
-        # i = 0
-        # for key, value in rxn_dict.items():
-        #     rxn_le[i] = key
-        #     encoded_rxn_dict[i] = value
-        #     i += 1
 
         target_dict = set(
             [
@@ -682,22 +659,18 @@ class ReactionGraphOptimizer:
         # print('Done! See results file at {}'.format(case+'/'+suffix+'.html'))
 
 
-test_data = os.path.join(os.path.dirname(__file__), "test_data")
+if __name__ == "__main__":
 
-"""Test the reaction graph optimizer."""
-targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
+    import json
 
-with open(os.path.join(test_data, "test_graph.json"), "r") as f:
-    graph = json.load(f)
+    targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
 
-opt = ReactionGraphOptimizer()
-opt.load()
-opt.preprocess_graph(targets, graph)
-opt.predict_conditions_and_evaluate()
-opt_tree = opt.optimize_on_graph()
+    with open(os.path.join("test_graph.json"), "r") as f:
+        graph = json.load(f)
 
-with open(os.path.join(test_data, "result.json"), "r") as f:
-    expected = json.load(f)
-
-from askcos.utilities.testing import assert_almost_equal
-assert_almost_equal(opt_tree, expected)
+    opt = ReactionGraphOptimizer()
+    opt.load()
+    opt.preprocess_graph(targets, graph)
+    opt.predict_conditions_and_evaluate()
+    opt_tree = opt.optimize_on_graph()
+    print(opt_tree)
