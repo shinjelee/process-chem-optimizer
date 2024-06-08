@@ -4,7 +4,6 @@ start from scratch
 import collections
 import os
 import tempfile
-import json
 
 import networkx as nx
 from pulp import LpVariable, LpProblem, LpMinimize, lpSum
@@ -167,14 +166,14 @@ class ReactionGraphOptimizer:
 
 
 if __name__ == "__main__":
-    test_data = os.path.join(os.path.dirname(__file__), "test_data")
 
-    """Test the reaction graph optimizer"""
+    import json
+
     targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
     # targets = ["COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1"]
 
     # edges -> links; from -> source; to -> target; add ("directed":true,"multigraph":false,"graph":{},)
-    with open(os.path.join(test_data, "test_graph.json"), "r") as f:
+    with open(os.path.join("test_graph.json"), "r") as f:
         graph = json.load(f)
 
     opt = ReactionGraphOptimizer()
@@ -182,3 +181,4 @@ if __name__ == "__main__":
     opt.preprocess_graph(targets, graph)
     opt.predict_conditions_and_evaluate()
     opt.optimize_on_graph()
+    # print(opt_tree)
