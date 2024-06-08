@@ -143,18 +143,20 @@ class TemplateFreeNeuralNetScorer(Scorer):
 
 
 if __name__ == "__main__":
+
     import sys
 
     if len(sys.argv) > 1:
         react = str(sys.argv[1])
     else:
-        # react = "CCCCO.CCCCBr"
-        react = "COc1c(F)cccc1-c1ncn(C)n1.[2H]C([2H])([2H])NC(=O)c1nnc(NC(=O)C2CC2)cc1N"
+        react = "CCCCO.CCCCBr"
+        # react = "CO.Fc1cc(Cl)cc(Nc2ncnc3cc(F)c(OCCCN4CCOCC4)cc23)c1"
 
     MyLogger.initialize_logFile()
     scorer = TemplateFreeNeuralNetScorer()
     scorer.load(model_name="uspto_500k")
     # scorer.load(model_name="pistachio")
+
     res = scorer.evaluate(react)
     for r in res[0]:
         print(r["outcome"]["smiles"] + " {}".format(r["prob"]))
