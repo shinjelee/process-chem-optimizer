@@ -69,10 +69,10 @@ class ReactionGraphOptimizer:
             graph (dictionary): tree builder reaction network in node-link format
         """
         # prune the graph first to remove all non-terminal chemical nodes
-        nx_graph = nx.node_link_graph(graph)
+        nx_graph = nx.node_link_graph(graph)  # data to graph
         nx_graph = prune(nx_graph, root=targets[0])
 
-        self.graph = nx.node_link_data(nx_graph)
+        self.graph = nx.node_link_data(nx_graph)  # graph to data
         self.rxn_dict = {}
         self.target_list = {}
         self.start_set = set()
@@ -81,7 +81,7 @@ class ReactionGraphOptimizer:
             if node["type"] == "reaction":
                 rxn = node["id"]
                 if rxn not in self.rxn_dict:
-                    self.rxn_dict[rxn] = {}
+                    self.rxn_dict[rxn] = {}  # initialize?
                 rcts = rxn.split(">>")[0]  # reactants
                 prd = rxn.split(">>")[1]  # product
                 for rct in rcts.split("."):
@@ -116,16 +116,17 @@ class ReactionGraphOptimizer:
             psmi = rxn.split(">>")[1]  # product
             uncleaned_contexts = self.condition_recommender.get_n_conditions(
                 rxn,
-                n=10,
+                n=3,
                 return_separate=True
             )  # ten conditions (contexts)
-            contexts = self.condition_recommender.postprocess(uncleaned_contexts)  # to names (solv, catal, reag)
+            contexts = self.condition_recommender.postprocess(uncleaned_contexts)  # names (catalyst, solvent, reagent)
             contexts = clean_contexts(contexts)  # prepare for forward evaluator
             try:
                 eval_result = self.evaluator.evaluate(rsmi, psmi, contexts)
             except Exception as e:
                 print(e)
                 eval_result = [{"target": {"prob": 0}}] * len(uncleaned_contexts)
+
             encoded_rxn_dict[key]["cond"] = {}
             encoded_rxn_dict[key]["score"] = {}
             for i in range(len(eval_result)):
@@ -150,12 +151,19 @@ class ReactionGraphOptimizer:
             self.load()
 
         # real code
-        num_rxns = len(self.encoded_rxn_dict)
-        rxn_le = {}
+        num_rxns = len(self.encoded_rxn_dict)  # 16
         i = 0
+        rxn_le = {}
         for key, value in self.rxn_dict.items():
             rxn_le[i] = key
             i += 1
+
+        target_dict = set(
+            [
+                Chem.MolToSmiles(Chem.MolFromSmiles(target), False) for target in self.target_list
+            ]
+        )
+        small_target_dict = target_dict
 
 
 if __name__ == "__main__":
@@ -173,6 +181,4 @@ if __name__ == "__main__":
     opt.load()
     opt.preprocess_graph(targets, graph)
     opt.predict_conditions_and_evaluate()
-
-    with open(os.path.join(test_data, "result.json"), "r") as f:
-        expected = json.load(f)
+    opt.optimize_on_graph()
