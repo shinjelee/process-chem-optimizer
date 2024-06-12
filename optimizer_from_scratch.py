@@ -129,7 +129,7 @@ class ReactionGraphOptimizer:
             encoded_rxn_dict[key]["cond"] = {}
             encoded_rxn_dict[key]["score"] = {}
             for i in range(len(eval_result)):
-                eval_result[i]["context"] = uncleaned_contexts[i][:5]
+                eval_result[i]["context"] = uncleaned_contexts[i][:5]  # 1 catalyst, 2 solvents, 2 reagents
                 encoded_rxn_dict[key]["cond"][i] = eval_result[i]["context"]
                 encoded_rxn_dict[key]["score"][i] = eval_result[i]["target"]["prob"]
                 for cond in uncleaned_contexts[i][:5]:
@@ -141,10 +141,12 @@ class ReactionGraphOptimizer:
 
     def optimize_on_graph(self, weights=None):
         """
-        :param weights: (0.25, 0.25, 0.25, 0.25)
-        :return:
+        Run optimization
+
+        :param weights: (0.2, 0.2, 0.2, 0.2, 0.2)
+        :return: optimized tree
         """
-        weights = weights or [0.25, 0.25, 0.25, 0.25]
+        weights = weights or [0.8, 0.1, 0.1]
 
         if self.scscorer is None:
             self.load()
@@ -157,6 +159,7 @@ class ReactionGraphOptimizer:
             rxn_le[i] = key
             i += 1
 
+        # canonical
         target_dict = set(
             [
                 Chem.MolToSmiles(Chem.MolFromSmiles(target), False) for target in self.target_list
