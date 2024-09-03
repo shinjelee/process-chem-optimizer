@@ -1,0 +1,42 @@
+import math
+
+import numpy as np
+import rdkit.Chem as Chem
+from numpy import inf
+from rdkit.Chem import AllChem
+
+import askcos.global_config as gc
+import askcos.utilities.io.pickle as pickle
+from askcos.prioritization.prioritizer import Prioritizer
+from askcos.utilities.buyable.file_pricer import FilePricer as Pricer
+from askcos.utilities.io.logger import MyLogger
+
+class SolventScoreCalculator(Prioritizer):
+    """Standalone, importable Solvent Scorecorer model.
+
+    """
+
+
+    def __init__(self, score_scale=5.0, pricer=None):
+        """Initializes SolventScoreCalculator.
+
+        Args:
+        """
+
+    def load_model(self, FP_len=1024, model_tag="1024bool"):
+        """Loads model from given tag.
+
+        Args:
+            FP_len (int, optional): Fingerprint length. (default: {1024})
+            model_tag (str, optional): Tag of model to load.
+                (default: {'1024bool'})
+        """
+
+
+if __name__ == "__main__":
+    model = SolventScoreCalculator()
+    model.load_model(model_tag="1024bool")
+    smis = ["CCCOCCC", "CCCC"]
+    for smi in smis:
+        sco = model.get_score_from_smiles(smi, noprice=True)
+        print("{} <--- {}".format(sco, smi))
