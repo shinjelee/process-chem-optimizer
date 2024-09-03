@@ -16,7 +16,7 @@ To use ASKCOS to perform retrosynthesis searches, propose conditions, and score 
 Dependencies:
 * Python >= 3.7
 * Remaining requirements in requirements.txt
-* 
+
 Pathway Optimizer has been tested on Python version 3.9 on Windows.
 
 ## Installation
