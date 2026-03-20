@@ -125,7 +125,7 @@ class ReactionGraphOptimizer:
             psmi = rxn.split(">>")[1]  # product's SMILES
             uncleaned_contexts = self.condition_recommender.get_n_conditions(
                 rxn,
-                n=3,
+                n=1,
                 return_separate=True
             )  # ten conditions (contexts)
             contexts = self.condition_recommender.postprocess(uncleaned_contexts)  # names (catalyst, solvent, reagent)
@@ -422,6 +422,36 @@ class ReactionGraphOptimizer:
 
 
 
+def convert_network_json(data):
+    """
+    Convert network.json format to networkx node-link format expected by preprocess_graph.
+
+    network.json uses:
+      - data['dataGraph']['nodes'] and data['dataGraph']['edges']
+      - edges have 'from'/'to' instead of 'source'/'target'
+      - nodes use 'ppg' instead of 'purchase_price' and 'ffScore' instead of 'plausibility'
+    """
+    dg = data["dataGraph"]
+    nodes = []
+    for node in dg["nodes"]:
+        n = dict(node)
+        if "ppg" in n:
+            n["purchase_price"] = n.pop("ppg")
+        if "ffScore" in n:
+            n["plausibility"] = n.pop("ffScore")
+        nodes.append(n)
+
+    links = [{"source": e["from"], "target": e["to"]} for e in dg["edges"]]
+
+    return {
+        "directed": True,
+        "multigraph": False,
+        "graph": {},
+        "nodes": nodes,
+        "links": links,
+    }
+
+
 if __name__ == "__main__":
     import json
 
@@ -429,9 +459,8 @@ if __name__ == "__main__":
 
     # targets = ["COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1"]
 
-    # edges -> links; from -> source; to -> target; add ("directed":true,"multigraph":false,"graph":{},)
-    with open(os.path.join("test_graph.json"), "r") as f:
-        graph = json.load(f)
+    with open(os.path.join("network.json"), "r") as f:
+        graph = convert_network_json(json.load(f))
 
     opt = ReactionGraphOptimizer()
     opt.load()
