@@ -600,11 +600,11 @@ def convert_network_json(data):
 if __name__ == "__main__":
     import json
 
-    # targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
+    targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
 
-    targets = ["CCc1cc(CC[C@]2(C3CCCC3)CC(O)=C(Cc3nc4nc(C)cc(C)n4n3)C(=O)O2)cc(CC)n1"]
+    # targets = ["CCc1cc(CC[C@]2(C3CCCC3)CC(O)=C(Cc3nc4nc(C)cc(C)n4n3)C(=O)O2)cc(CC)n1"]
 
-    with open(os.path.join("network_test.json"), "r") as f:
+    with open(os.path.join("network.json"), "r") as f:
         graph = convert_network_json(json.load(f))
 
     opt = ReactionGraphOptimizer()
