@@ -1,6 +1,6 @@
 """
 Multi-objective optimizer combining:
-  F1 — maximize reaction plausibility (ffscore): minimize Σ_i∈real  rb[i] / ffscore[i]
+  F1 — maximize reaction plausibility (ffscore): minimize Σ_i∈real  (1−ffscore[i]) * rb[i]
   F2 — minimize reaction step count:             minimize Σ_i∈real  rb[i]
   F3 — minimize starting material cost (ppg):    minimize Σ_s∈start ppg[s]      * rb[dummy(s)]
   F4 — minimize solvent greenness penalty:       minimize Σ_i∈real  penalty[i]  * rb[i]
@@ -31,7 +31,7 @@ that requires solvent molar quantities (not available from the v1 condition
 recommender), whereas AE is a well-established per-step green chemistry metric.
 
 Combined objective (scalarized):
-  minimize  Σ_i∈real  [ w1/ffscore[i] + w2 + w4·solvent_penalty[i] + w5·(1−AE[i]) ] * rb[i]
+  minimize  Σ_i∈real  [ w1·(1−ffscore[i]) + w2 + w4·solvent_penalty[i] + w5·(1−AE[i]) ] * rb[i]
           + Σ_s∈start   w3·ppg[s] * rb[dummy(s)]
 
 Note on scaling:
@@ -46,6 +46,7 @@ import collections
 import csv
 import os
 import tempfile
+from graphlib import TopologicalSorter
 
 import networkx as nx
 from pulp import LpVariable, LpProblem, LpMinimize, lpSum
@@ -77,6 +78,7 @@ class ReactionGraphOptimizer:
         self.rxn_solvent_penalty = {}       # reaction SMILES → F4 solvent penalty in [0, 1]
         self.rxn_selected_condition = {}    # reaction SMILES → selected condition [cat, solv1, solv2, rgt1, rgt2]
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1)
+        self.rxn_condition_candidates = {}  # reaction SMILES → [(penalty, cond_list), ...] all candidates
 
     def load(self):
         """
@@ -186,6 +188,7 @@ class ReactionGraphOptimizer:
         score_to_penalty = {1: 0.0, 0: 0.5, -1: 1.0}
         self.rxn_solvent_penalty = {}
         self.rxn_selected_condition = {}
+        self.rxn_condition_candidates = {}
 
         for rxn in tqdm(self.rxn_dict.keys(), desc="predicting conditions"):
             try:
@@ -217,6 +220,14 @@ class ReactionGraphOptimizer:
 
             self.rxn_solvent_penalty[rxn] = score_to_penalty[best_score]
             self.rxn_selected_condition[rxn] = best_cond
+
+            # Store all candidates as (penalty, cond_set) in model-rank order
+            self.rxn_condition_candidates[rxn] = [
+                (score_to_penalty[score], cond_set)
+                for score, cond_set in candidates
+            ]
+            if not self.rxn_condition_candidates[rxn]:
+                self.rxn_condition_candidates[rxn] = [(0.5, [])]  # neutral fallback
 
     def calculate_atom_economy(self):
         """
@@ -281,8 +292,8 @@ class ReactionGraphOptimizer:
         num_rxns = len(encoded_rxn_dict)
 
         # Canonical targets
-        small_target_dict = set(
-            Chem.MolToSmiles(Chem.MolFromSmiles(t), False) for t in self.target_list
+        target_dict = set(
+            Chem.MolToSmiles(Chem.MolFromSmiles(t), True) for t in self.target_list
         )
 
         # Construct chemical dictionaries
@@ -312,7 +323,7 @@ class ReactionGraphOptimizer:
                     else:
                         chem_dict_inter[c][1].append(key)
                     continue
-                elif c in small_target_dict:
+                elif c in target_dict:
                     chem_dict_targ[c] = [key]
                 else:
                     if c in self.start_set:
@@ -357,25 +368,26 @@ class ReactionGraphOptimizer:
         print("Performing process chemical synthesis planning...")
         print("*************************************************\n")
 
-        # Build condition lookup from the selected condition per reaction
-        # (populated by predict_conditions; each entry is the chosen 5-item list
-        #  [catalyst, solvent1, solvent2, reagent1, reagent2])
+        # Build condition lookup from ALL candidate condition sets per reaction
+        # (populated by predict_conditions; each entry is a list of up to 3
+        #  (penalty, cond_list) tuples — the LP will choose one per reaction)
         cond_le = {}      # int → condition chemical SMILES
         cond_le_rev = {}  # condition chemical SMILES → int
         _cid = 0
-        for rxn_smiles, cond_set in self.rxn_selected_condition.items():
-            for chem in cond_set:
-                if chem and chem not in cond_le_rev:
-                    cond_le[_cid] = chem
-                    cond_le_rev[chem] = _cid
-                    _cid += 1
+        for rxn_smiles, candidate_list in self.rxn_condition_candidates.items():
+            for _penalty, cond_set in candidate_list:
+                for chem in cond_set:
+                    if chem and chem not in cond_le_rev:
+                        cond_le[_cid] = chem
+                        cond_le_rev[chem] = _cid
+                        _cid += 1
 
         # LP variables
         r = LpVariable.dicts(
             "flow",
             encoded_rxn_dict.keys(),
             lowBound=0,
-            upBound=len(small_target_dict),
+            upBound=len(target_dict),
             cat="Continuous",
         )
         rb = LpVariable.dicts(
@@ -383,37 +395,51 @@ class ReactionGraphOptimizer:
             encoded_rxn_dict.keys(),
             cat="Binary",
         )
-        # m[k] = 1 iff condition chemical k is active in the selected pathway
-        m = LpVariable.dicts(
-            "cond",
-            cond_le.keys(),
-            cat="Binary",
-        )
+        # opti[i][j] = 1 iff reaction i is selected AND uses condition candidate j
+        opti = {}
+        for i in real_edg:
+            n_opts = len(self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [])]))
+            opti[i] = LpVariable.dicts(
+                "option" + str(i),
+                range(n_opts),
+                lowBound=0,
+                upBound=1,
+                cat="Binary",
+            )
 
         prob = LpProblem("Network analysis", LpMinimize)
-        const = len(small_target_dict)
+
+        # Per-reaction, per-option penalty lookup for F4
+        # penalty_lookup[i][j] = solvent penalty for reaction i, condition option j
+        penalty_lookup = {
+            i: {
+                j: self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [])])[j][0]
+                for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [])])))
+            }
+            for i in real_edg
+        }
 
         # Combined objective
-        #   F1 term: w1/ffscore[i]         — penalizes low-plausibility reactions
+        #   F1 term: w1·(1−ffscore[i])     — penalizes low-plausibility reactions (∈ [0,1))
         #   F2 term: w2                    — penalizes each additional reaction step
-        #   F4 term: w4·solvent_penalty[i] — penalizes hazardous solvents (∈ [0,1])
+        #   F4 term: w4·Σ_j penalty[i][j]·opti[i][j] — LP selects greenest option
         #   F5 term: w5·(1−AE[i])          — penalizes poor atom economy (∈ [0,1))
-        # F1, F2, F4, F5 all act on rb[i] over real_edg → one coefficient per reaction.
+        # F1, F2, F5 act on rb[i]; F4 acts on opti[i][j] over real_edg.
         #   F3 term: w3·ppg[s]             — penalizes expensive starting materials
         # F3 acts on rb[dummy(s)] over dummy_edg → separate lpSum.
         prob += (
             lpSum([
-                (w1 / encoded_rxn_dict[i]["plausibility"]
+                (w1 * (1.0 - encoded_rxn_dict[i]["plausibility"])
                  + w2
-                 + w4 * self.rxn_solvent_penalty.get(rxn_le[i], 0.5)
                  + w5 * self.rxn_ae_penalty.get(rxn_le[i], 0.5)) * rb[i]
+                + w4 * lpSum([penalty_lookup[i][j] * opti[i][j] for j in penalty_lookup[i]])
                 for i in real_edg
             ])
             + lpSum([w3 * start_cost[i] * rb[i] for i in dummy_edg])
         )
 
         # Flow constraints: exactly one pathway reaches each target
-        for target in tqdm(list(small_target_dict), desc="target constraints"):
+        for target in tqdm(list(target_dict), desc="target constraints"):
             rxn_to_target = [
                 k for k, v in encoded_rxn_dict.items() if target in v and v[target] == 1
             ]
@@ -432,16 +458,13 @@ class ReactionGraphOptimizer:
 
         # Reaction selection: rb[i] = 1 iff r[i] > 0
         for key in tqdm(encoded_rxn_dict.keys(), desc="selection constraints"):
-            prob += rb[key] * const >= r[key]
+            prob += rb[key] >= r[key]
             prob += rb[key] <= r[key]
 
-        # Condition activation: if reaction i is selected, its condition chemicals are active
+        # Option selection: exactly one condition option chosen per selected reaction
+        # Σ_j opti[i][j] == rb[i]  (0 if reaction not selected, 1 if selected)
         for i in real_edg:
-            rxn_smiles = rxn_le[i]
-            cond_set = self.rxn_selected_condition.get(rxn_smiles, [])
-            for chem in cond_set:
-                if chem and chem in cond_le_rev:
-                    prob += m[cond_le_rev[chem]] >= rb[i]
+            prob += lpSum([opti[i][j] for j in penalty_lookup[i]]) == rb[i]
 
         print("Optimization problem set up. Solving...")
 
@@ -456,6 +479,7 @@ class ReactionGraphOptimizer:
 
         selected_rxns_id_list = []
         used_start = set()
+        selected_cond_option = {}  # rxn_id (int) → j (int), the chosen option index
         for v in prob.variables():
             print(v.name, "=", v.varValue)
             if v.name.startswith("reaction_") and v.varValue is not None and v.varValue > 0.5:
@@ -466,6 +490,13 @@ class ReactionGraphOptimizer:
                     # dummy reaction is active → its starting material is used
                     smi = next(k for k in encoded_rxn_dict[rxn_no] if k != "plausibility")
                     used_start.add(smi)
+            # Detect which condition option the LP chose: name format "option{i}_{j}"
+            if v.name.startswith("option") and v.varValue is not None and v.varValue > 0.5:
+                suffix = v.name[len("option"):]        # e.g. "3_1"
+                i_str, j_str = suffix.rsplit("_", 1)
+                rxn_no = int(i_str)
+                if rxn_no in real_edg:
+                    selected_cond_option[rxn_no] = int(j_str)
 
         used_inter = set()
         for rxn_id in selected_rxns_id_list:
@@ -478,16 +509,19 @@ class ReactionGraphOptimizer:
                     used_inter.add(chem)
 
         # Compute per-objective contributions for reporting
-        f1_total = sum(1.0 / encoded_rxn_dict[i]["plausibility"] for i in selected_rxns_id_list)
+        f1_total = sum(1.0 - encoded_rxn_dict[i]["plausibility"] for i in selected_rxns_id_list)
         f2_total = len(selected_rxns_id_list)
         f3_total = sum(self.ppg_dict.get(s, 0.0) for s in used_start)
-        f4_total = sum(self.rxn_solvent_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
+        f4_total = sum(
+            penalty_lookup[i].get(selected_cond_option.get(i, 0), 0.5)
+            for i in selected_rxns_id_list
+        )
         f5_total = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
 
         print("number of selected reaction steps:  ", f2_total)
         print("number of starting materials:       ", len(used_start))
         print("number of intermediates:            ", len(used_inter))
-        print("F1 (sum of 1/ffscore):              {:.4f}".format(f1_total))
+        print("F1 (sum of 1−ffscore):              {:.4f}".format(f1_total))
         print("F2 (step count):                    {:d}".format(f2_total))
         print("F3 (total ppg, $/g):                {:.4f}".format(f3_total))
         print("F4 (sum of solvent penalties):       {:.4f}".format(f4_total))
@@ -495,26 +529,42 @@ class ReactionGraphOptimizer:
         print("weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): {:.4f}".format(
             w1 * f1_total + w2 * f2_total + w3 * f3_total + w4 * f4_total + w5 * f5_total
         ))
-        used_cond = {
-            cond_le[k]
-            for k, var in m.items()
-            if var.varValue is not None and var.varValue > 0.5
-        }
-
-        print("\nSelected reactions:")
+        used_cond = set()
         for rxn_id in selected_rxns_id_list:
+            j_chosen = selected_cond_option.get(rxn_id, 0)
+            cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(0.5, [])])
+            if j_chosen < len(cands):
+                _, cond_set = cands[j_chosen]
+                used_cond.update(c for c in cond_set if c)
+
+        # Topologically sort selected reactions (starting material → target order)
+        selected_set = set(selected_rxns_id_list)
+        deps = {rxn_id: set() for rxn_id in selected_rxns_id_list}
+        for chem, (producers, consumers) in chem_dict_inter.items():
+            sel_prod = [p for p in producers if p in selected_set]
+            sel_cons = [c for c in consumers if c in selected_set]
+            for p in sel_prod:
+                for c in sel_cons:
+                    deps[c].add(p)
+        sorted_rxns = list(TopologicalSorter(deps).static_order())
+
+        n_steps = len(sorted_rxns)
+        print(f"\nSelected route ({n_steps} step{'s' if n_steps != 1 else ''}):")
+        for step, rxn_id in enumerate(sorted_rxns, 1):
             ffs = encoded_rxn_dict[rxn_id]["plausibility"]
-            solv = self.rxn_solvent_penalty.get(rxn_le[rxn_id], 0.5)
+            j_chosen = selected_cond_option.get(rxn_id, 0)
+            cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(0.5, [])])
+            solv_penalty, chosen_cond = cands[j_chosen] if j_chosen < len(cands) else (0.5, [])
             ae_p = self.rxn_ae_penalty.get(rxn_le[rxn_id], 0.5)
-            cond = self.rxn_selected_condition.get(rxn_le[rxn_id], [])
-            print(f"  [{rxn_id}] ffscore={ffs:.4f}  solvent_penalty={solv:.2f}  ae_penalty={ae_p:.4f}  {rxn_le[rxn_id]}")
-            print(f"         condition: {cond}")
+            print(f"  Step {step}/{n_steps}: {rxn_le[rxn_id]}")
+            print(f"    ffscore={ffs:.4f}  solvent_penalty={solv_penalty:.2f}"
+                  f"  ae_penalty={ae_p:.4f}  option={j_chosen}")
+            print(f"    condition (option {j_chosen}): {chosen_cond}")
         print("\nSelected starting materials:")
         for smi in used_start:
             print(f"  ppg={self.ppg_dict.get(smi, 0.0):.2f}  {smi}")
-        print(f"\nActive condition chemicals (m=1): {len(used_cond)}")
-        for smi in used_cond:
-            print(f"  {smi}")
+
+
 
 
 def convert_network_json(data):
@@ -550,11 +600,11 @@ def convert_network_json(data):
 if __name__ == "__main__":
     import json
 
-    targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
+    # targets = ["CN(C)CCOC(c1ccccc1)c1ccccc1"]
 
-    # targets = ["COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1"]
+    targets = ["CCc1cc(CC[C@]2(C3CCCC3)CC(O)=C(Cc3nc4nc(C)cc(C)n4n3)C(=O)O2)cc(CC)n1"]
 
-    with open(os.path.join("network.json"), "r") as f:
+    with open(os.path.join("network_test.json"), "r") as f:
         graph = convert_network_json(json.load(f))
 
     opt = ReactionGraphOptimizer()
