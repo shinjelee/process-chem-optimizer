@@ -1,0 +1,305 @@
+Name,CAS,SMILES,Score,Source
+"1,1,1,3,3,3-Hexafluoropropan-2-ol",920-66-1,OC(C(F)(F)F)C(F)(F)F,-1,ACS
+"1,1,1-Trichloroethane",71-55-6,CC(Cl)(Cl)Cl,-1,ACS
+"1,1,2,2-Tetrachloroethane",79-34-5,ClC(Cl)C(Cl)Cl,-1,ACS
+"1,1-Dichloroethene",75-35-4,C=C(Cl)Cl,-1,ACS
+"1,2,3,4,5-Pentafluoro-6-(trifluoromethyl)benzene [Perfluorotoluene]",434-64-0,Fc1c(F)c(F)c(C(F)(F)F)c(F)c1F,-1,ACS+GSK
+"1,2,4-trichlorobenzene",120-82-1,Clc1ccc(Cl)c(Cl)c1,-1,GSK
+"1,2-Dichlorobenzene",95-50-1,Clc1ccccc1Cl,-1,ACS+GSK
+"1,2-Dichloroethane",107-06-2,ClCCCl,-1,ACS+GSK
+"1,3-Dioxolane",646-06-0,C1COCO1,-1,ACS+GSK
+"1,4-Dioxane",123-91-1,C1COCCO1,-1,ACS+GSK
+1-Butylamine,109-73-9,CCCCN,-1,ACS
+"2,2,2-Trifluoroacetic Acid [TFA]",76-05-1,O=C(O)C(F)(F)F,-1,ACS+GSK
+"2,2,2-trifluoroacetic Anhydride [TFAA]",407-25-0,O=C(OC(=O)C(F)(F)F)C(F)(F)F,-1,ACS
+"2,2,2-Trifluoroethanol",75-89-8,OCC(F)(F)F,-1,ACS+GSK
+2-Amino-2-methylpropane [tert-Butylamine],75-64-9,CC(C)(C)N,-1,ACS
+2-Ethoxyethanol,110-80-5,CCOCCO,-1,ACS
+2-Ethoxyethyl Acetate,111-15-9,CCOCCOC(C)=O,-1,ACS
+2-Methyl-1-propanamine [Isobutylamine],78-81-9,CC(C)CN,-1,ACS
+2-Nitropropane,79-46-9,CC(C)[N+](=O)[O-],-1,ACS
+Benzene,71-43-2,c1ccccc1,-1,ACS+GSK
+Carbon Disulfide,75-15-0,S=C=S,-1,ACS+GSK
+chloroacetic acid,79-11-8,O=C(O)CCl,-1,GSK
+Chloroform,67-66-3,ClC(Cl)Cl,-1,ACS+GSK
+cis-Decalin,91-17-8,C1CCC2CCCCC2C1,-1,ACS+GSK
+Cyclopentane,287-92-3,C1CCCC1,-1,ACS
+DCM [Dichloromethane],75-09-2,ClCCl,-1,ACS+GSK
+Di-isopropylether,108-20-3,CC(C)OC(C)C,-1,ACS+GSK
+Di-n-propylether,111-43-3,CCCOCCC,-1,ACS
+Dibutylamine,111-92-2,CCCCNCCCC,-1,ACS
+Diethyl Ether [Ether],60-29-7,CCOCC,-1,ACS+GSK
+Diethylamine,109-89-7,CCNCC,-1,ACS
+Diglyme [Diethyleneglycol dimethyl ether],111-96-6,COCCOCCOC,-1,ACS+GSK
+Diisopropylamine,108-18-9,CC(C)NC(C)C,-1,ACS
+dimethoxymethane,109-87-5,COCOC,-1,GSK
+dimethyl ether,115-10-6,COC,-1,GSK
+"DMA [N,N-Dimethylacetamide]",127-19-5,CC(=O)N(C)C,-1,ACS+GSK
+"DMF [N,N-Dimethylformamide]",68-12-2,CN(C)C=O,-1,ACS+GSK
+Fluorobenzene,462-06-6,Fc1ccccc1,-1,ACS+GSK
+Formamide,75-12-7,NC=O,-1,ACS+GSK
+Furan,110-00-9,c1ccoc1,-1,ACS
+Furfural,98-01-1,O=Cc1ccco1,-1,ACS+GSK
+"Glyme [DME or 1,2-Dimethoxyethane]",110-71-4,COCCOC,-1,ACS+GSK
+Hexanedinitrile,111-69-3,N#CCCCCC#N,-1,ACS
+HMPA,680-31-9,CN(C)P(=O)(N(C)C)N(C)C,-1,ACS
+iso-Hexane [2-Methylpentane],107-83-5,CCCC(C)C,-1,ACS+GSK
+Isopropylamine,75-31-0,CC(C)N,-1,ACS
+Methyl Cellosolve [2-Methoxyethanol],109-86-4,COCCO,-1,ACS+GSK
+Methyl Formate,107-31-3,COC=O,-1,ACS+GSK
+Methylcyclopentane,96-37-7,CC1CCCC1,-1,ACS+GSK
+MTBE [tert-Butylmethylether],1634-04-4,COC(C)(C)C,-1,ACS+GSK
+n-Hexane,110-54-3,CCCCCC,-1,ACS+GSK
+N-Methylacetamide,79-16-3,CNC(C)=O,-1,ACS
+N-Methylformamide,123-39-7,CNC=O,-1,ACS+GSK
+n-Pentane,109-66-0,CCCCC,-1,ACS+GSK
+n-Propylamine,107-10-8,CCCN,-1,ACS
+NEP [1-Ethylpyrrolidin-2-one],2687-91-4,CCN1CCCC1=O,-1,ACS+GSK
+Nitrobenzene,98-95-3,O=[N+]([O-])c1ccccc1,-1,ACS
+Nitromethane,75-52-5,C[N+](=O)[O-],-1,ACS+GSK
+NMP [N-Methylpyrrolidone],872-50-4,CN1CCCC1=O,-1,ACS+GSK
+perfluorocyclic ether,335-36-4,FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)OC(F)(F)C(F)(F)C1(F)F,-1,GSK
+perfluorocyclohexane,355-68-0,FC1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F,-1,GSK
+perfluorohexane,355-42-0,FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F,-1,GSK
+Proprionitrile,107-12-0,CCC#N,-1,ACS+GSK
+Pyridine,110-86-1,c1ccncc1,-1,ACS+GSK
+Quinoline,91-22-5,c1ccc2ncccc2c1,-1,ACS
+Sulfolane,126-33-0,O=S1(=O)CCCC1,-1,ACS+GSK
+Tetrachloromethane [Carbon Tetrachloride],56-23-5,ClC(Cl)(Cl)Cl,-1,ACS+GSK
+tetrahydrofurfuryl alcohol,97-99-4,OCC1CCCO1,-1,GSK
+Tetrahydropyran,142-68-7,C1CCOCC1,-1,ACS
+THF [Tetrahydrofuran],109-99-9,C1CCOC1,-1,ACS+GSK
+"TMU [1,1,3,3-Tetramethylurea]",632-22-4,CN(C)C(=O)N(C)C,-1,ACS+GSK
+Tributylamine,102-82-9,CCCCN(CCCC)CCCC,-1,ACS
+trichloroacetic acid,76-03-9,O=C(O)C(Cl)(Cl)Cl,-1,GSK
+trichloroacetonitrile,545-06-2,N#CC(Cl)(Cl)Cl,-1,GSK
+Trichloroethene,79-01-6,ClC=C(Cl)Cl,-1,ACS
+Triethylamine,121-44-8,CCN(CC)CC,-1,ACS+GSK
+Triglyme [Triethyleneglycol dimethyl ether],112-49-2,COCCOCCOCCOC,-1,ACS
+"(2,2-Dimethyl-1,3-dioxolan-4-yl)methanol",100-79-8,CC1(C)OCC(CO)O1,0,ACS+GSK
+"(E)-1,2-Dichloroethene",156-60-5,Cl/C=C/Cl,0,ACS
+(Trifluoromethoxy)benzene [Trifluoromethylphenyl ether],456-55-3,FC(F)(F)Oc1ccccc1,0,ACS
+"(Z)-1,2-Dichloroethene",156-59-2,Cl/C=C\Cl,0,ACS
+"1,1,2-Trichloroethane",79-00-5,ClCC(Cl)Cl,0,ACS
+"1,1-Dichloroethane",75-34-3,CC(Cl)Cl,0,ACS
+"1,2,3-trimethoxypropane",20637-49-4,COCC(COC)OC,0,GSK
+"1,2-Diacetoxypropane",623-84-7,CC(=O)OCC(C)OC(C)=O,0,ACS
+"1,2-Diaminoethane",107-15-3,NCCN,0,ACS
+"1,2-Dimethoxypropane",7778-85-0,COCC(C)OC,0,ACS
+"1,3,2-Dioxathiolane-2-oxide",3741-38-6,O=S1OCCO1,0,ACS
+"1,3-Dichlorobenzene",541-73-1,Clc1cccc(Cl)c1,0,ACS
+"1,3-Dithiolane",4829-04-3,C1CSCS1,0,ACS
+"1,8-Diazabicycloundec-7-ene [DBU]",6674-22-2,C1CCC2=NCCCN2CC1,0,ACS
+1-Hexanol,111-27-3,CCCCCCO,0,ACS+GSK
+1-Methyl-4-(prop-1-en-2-yl)cyclohex-1-ene [D-Limonene],138-86-3,C=C(C)C1CC=C(C)CC1,0,ACS
+1-Methylazepan-2-one [N-Methylcaprolactam],2556-73-2,CN1CCCCCC1=O,0,ACS
+1-Nitropropane,108-03-2,CCC[N+](=O)[O-],0,ACS
+1-Nonanol,143-08-8,CCCCCCCCCO,0,ACS
+"2,2,4-Trimethyl-1,3-pentanediol 1-isobutyrate",77-68-9,CC(C)C(=O)OCC(C)(C)C(O)C(C)C,0,ACS
+"2,2-Dimethoxypropane",77-76-9,COC(C)(C)OC,0,ACS
+"2,2-Dimethyl-1,3-dioxolane",2916-31-6,CC1(C)OCCO1,0,ACS
+"2,4-Dimethyl-3-pentanone [Diisopropyl ketone]",565-80-0,CC(C)C(=O)C(C)C,0,ACS
+"2,6-Dimethyl-4-heptanone [Diisobutyl ketone]",108-83-8,CC(C)CC(=O)CC(C)C,0,ACS
+"2,6-Dimethylpyridine [2,6-Lutidine]",108-48-5,Cc1cccc(C)n1,0,ACS
+2-Ethylhexanol,104-76-7,CCCCC(CC)CO,0,ACS+GSK
+2-Methylcyclohexanone,583-60-8,CC1CCCCC1=O,0,ACS
+2-Methylpyridine [2-Picoline],109-06-8,Cc1ccccn1,0,ACS
+2-Methyltetrahydrofuran [2-MeTHF],96-47-9,CC1CCCO1,0,ACS+GSK
+"3,3-Dimethyl-2-butanone [MTBK]",75-97-8,CC(=O)C(C)(C)C,0,ACS
+"3,5,5-Trimethylcyclohex-2-enone [Isophorone]",78-59-1,CC1=CC(=O)CC(C)(C)C1,0,ACS
+"3-Methyl-2-butanone [MIPK, Methyl isopropyl ketone]",563-80-4,CC(=O)C(C)C,0,ACS
+4-Methylcyclohexanemethanol [MCHM],34885-03-5,CC1CCC(CO)CC1,0,ACS
+5-Methyldihydrofuran-2(3H)-one [gamma-valerolactone],108-29-2,CC1CCC(=O)O1,0,ACS+GSK
+5-Nonanone,502-56-7,CCCCC(=O)CCCC,0,ACS
+Acetic Acid,64-19-7,CC(=O)O,0,ACS+GSK
+Acetic Anhydride,108-24-7,CC(=O)OC(C)=O,0,ACS+GSK
+Acetone,67-64-1,CC(C)=O,0,ACS+GSK
+Acetonitrile,75-05-8,CC#N,0,ACS+GSK
+Acetophenone,98-86-2,CC(=O)c1ccccc1,0,ACS
+Aniline,62-53-3,Nc1ccccc1,0,ACS
+Benzonitrile,100-47-0,N#Cc1ccccc1,0,ACS
+Benzotrifluoride,98-08-8,FC(F)(F)c1ccccc1,0,ACS+GSK
+Benzyl alcohol,100-51-6,OCc1ccccc1,0,ACS+GSK
+Benzyl Benzoate,120-51-4,O=C(OCc1ccccc1)c1ccccc1,0,ACS
+Benzylamine,100-46-9,NCc1ccccc1,0,ACS
+Bromobenzene,108-86-1,Brc1ccccc1,0,ACS
+Butanone [MEK],78-93-3,CCC(C)=O,0,ACS+GSK
+"Butoxytriglycol [3,6,9-Trioxatridecan-1-ol]",143-22-6,CCCCOCCOCCOCCO,0,ACS
+Butyl Carbitol [2-[2-(Butyloxy)ethoxy]ethanol],112-34-5,CCCCOCCOCCO,0,ACS+GSK
+Butyl Carbitol Acetate [2-(2-Butoxyethoxy)ethyl acetate],124-17-4,CCCCOCCOCCOC(C)=O,0,ACS
+Butyl Formate,592-84-7,CCCCOC=O,0,ACS
+Butylbenzene,104-51-8,CCCCc1ccccc1,0,ACS
+butylene carbonate,4437-85-8,CCC1COC(=O)O1,0,GSK
+Butyric acid,107-92-6,CCCC(=O)O,0,ACS
+Butyronitrile,109-74-0,CCCC#N,0,ACS
+Carbitol [2-(2-ethoxyethoxy)ethanol],111-90-0,CCOCCOCCO,0,ACS
+Chlorobenzene,108-90-7,Clc1ccccc1,0,ACS+GSK
+CPME [Cyclopentyl Methyl Ether],5614-37-9,COC1CCCC1,0,ACS+GSK
+Cyclohexane,110-82-7,C1CCCCC1,0,ACS+GSK
+Cyclohexanone,108-94-1,O=C1CCCCC1,0,ACS+GSK
+Cyclohexylamine,108-91-8,NC1CCCCC1,0,ACS
+D-limonene,5989-27-5,C=C(C)[C@H]1CC=C(C)CC1,0,GSK
+Decamethylcyclopentasiloxane [D5],541-02-6,C[Si]1(C)O[Si](C)(C)O[Si](C)(C)O[Si](C)(C)O[Si](C)(C)O1,0,ACS
+Decane,124-18-5,CCCCCCCCCC,0,ACS
+Di-n-butylether,142-96-1,CCCCOCCCC,0,ACS+GSK
+diethoxymethane,462-95-3,CCOCOCC,0,GSK
+diethyl succinate,123-25-1,CCOC(=O)CCC(=O)OCC,0,GSK
+Diethylene Glycol,111-46-6,OCCOCCO,0,ACS+GSK
+Dihydrofuran-2(3H)-one [Butyrolactone],96-48-0,O=C1CCCO1,0,ACS
+Dihydrolevoglucosenone (Cyrene),53716-82-8,O=C1CC[C@H]2CO[C@@H]1O2,0,ACS+GSK
+DiIodomethane,75-11-6,ICI,0,ACS
+diisopropyl adipate,6938-94-9,CC(C)OC(=O)CCCCC(=O)OC(C)C,0,GSK
+Dimethyl Adipate,627-93-0,COC(=O)CCCCC(=O)OC,0,ACS+GSK
+Dimethyl Carbonate,616-38-6,COC(=O)OC,0,ACS+GSK
+Dimethyl Sulfite,616-42-2,COS(=O)OC,0,ACS
+dimethylpropylene urea,7726-23-5,CC=C(C)C.NC(N)=O,0,GSK
+Diphenyl Ether,101-84-8,c1ccc(Oc2ccccc2)cc1,0,ACS+GSK
+Dipropylamine,142-84-7,CCCNCCC,0,ACS
+Dipropylene Glycol Dimethyl Ether,111109-77-4,COCCCOCCCOC,0,ACS
+"DMI [1,3-dimethylimidazolidin-2-one]",80-73-9,CN1CCN(C)C1=O,0,ACS+GSK
+DMI [Dimethyl isosorbide],5306-85-4,CO[C@H]1CO[C@H]2[C@@H]1OC[C@H]2OC,0,ACS+GSK
+"DMPU [1,3-dimethyltetrahydropyrimidin-2(1H)-one]",7226-23-5,CN1CCCN(C)C1=O,0,ACS
+DMSO [Dimethylsulfoxide],67-68-5,CS(C)=O,0,ACS+GSK
+DPM Glycol Ether [Dipropylene glycol methyl ether],13588-28-8,COC(C)COC(C)CO,0,ACS
+DPMA Glycol Ether [Dipropylene glycol methyl ether acetate],1992904-38-7,COC(C)COC(C)COC(C)=O,0,ACS
+DPnB Glycol Ether [Dipropylene glycol n-butyl ether],29911-28-2,CCCCOCC(C)OCC(C)O,0,ACS
+DPnP Glycol Ether [1-(1-propoxypropan-2-yloxy)propan-2-ol],29911-27-1,CCCOCC(C)OCC(C)O,0,ACS
+EPh Glycol Ether [2-phenoxyethanol],122-99-6,OCCOc1ccccc1,0,ACS
+Ethanolamine [2-Aminoethanol],141-43-5,NCCO,0,ACS
+Ethoxybenzene [phenetole],103-73-1,CCOc1ccccc1,0,ACS+GSK
+Ethyl 3-Ethoxypropionate,763-69-9,CCOCCC(=O)OCC,0,ACS
+"Ethyl 3-oxobutanoate [Ethyl acetoacetate, EAA]",141-97-9,CCOC(=O)CC(C)=O,0,ACS
+Ethyl butyrate,105-54-4,CCCC(=O)OCC,0,ACS
+Ethyl Formate,109-94-4,CCOC=O,0,ACS+GSK
+Ethyl propionate,105-37-3,CCOC(=O)CC,0,ACS+GSK
+Formic Acid,64-18-6,O=CO,0,ACS+GSK
+Glycerol,56-81-5,OCC(O)CO,0,ACS+GSK
+Hexamethyldisiloxane [M2],107-46-0,C[Si](C)(C)O[Si](C)(C)C,0,ACS
+Hexanenitrile,628-73-9,CCCCCC#N,0,ACS
+Hexyl Acetate,142-92-7,CCCCCCOC(C)=O,0,ACS
+Hexyl Carbitol [2-[2-(Hexyloxy)ethoxy]ethanol],112-59-4,CCCCCCOCCOCCO,0,ACS
+Indane,496-11-7,c1ccc2c(c1)CCC2,0,ACS
+Iodobenzene,591-50-4,Ic1ccccc1,0,ACS
+Isobutyric acid,79-31-2,CC(C)C(=O)O,0,ACS
+isooctane,540-84-1,CC(C)CC(C)(C)C,0,GSK
+Isopropylbenzene,98-82-8,CC(C)c1ccccc1,0,ACS+GSK
+L-limonene,5989-54-8,C=C(C)[C@@H]1CC=C(C)CC1,0,GSK
+"Mesitylene [1,3,5-Trimethylbenzene]",108-67-8,Cc1cc(C)cc(C)c1,0,ACS+GSK
+methanesulfonic acid,75-75-2,CS(=O)(=O)O,0,GSK
+Methanol,67-56-1,CO,0,ACS+GSK
+Methyl Acetate,79-20-9,COC(C)=O,0,ACS+GSK
+Methyl benzoate,93-58-3,COC(=O)c1ccccc1,0,ACS
+Methyl Butyrate,623-42-7,CCCC(=O)OC,0,ACS
+methyl lactate,574-64-8,COC(=O)C(C)O,0,GSK
+Methyl Propionate,554-12-1,CCC(=O)OC,0,ACS+GSK
+Methylcyclohexane,108-87-2,CC1CCCCC1,0,ACS+GSK
+Morpholine,110-91-8,C1COCCN1,0,ACS
+"N,N-Dimethylaniline",121-69-7,CN(C)c1ccccc1,0,ACS+GSK
+"N,N-dimethyldecanamide",14433-76-2,CCCCCCCCCC(=O)N(C)C,0,GSK
+"N,N-dimethyloctanamide",1118-92-9,CCCCCCCC(=O)N(C)C,0,GSK
+"N-Ethyl-N-isopropylpropan-2-amine [Diispropylethylamine, Hunig's Base]",7087-68-5,CCN(C(C)C)C(C)C,0,ACS
+N-Ethylaniline,103-69-5,CCNc1ccccc1,0,ACS
+n-Heptane,142-82-5,CCCCCCC,0,ACS+GSK
+N-Methylaniline,100-61-8,CNc1ccccc1,0,ACS
+n-Nonane,111-84-2,CCCCCCCCC,0,ACS
+n-Octane,111-65-9,CCCCCCCC,0,ACS
+n-Pentylamine,110-58-7,CCCCCN,0,ACS
+Nitroethane,79-24-3,CC[N+](=O)[O-],0,ACS
+Octamethylcyclotetrasiloxane [D4],556-67-2,C[Si]1(C)O[Si](C)(C)O[Si](C)(C)O[Si](C)(C)O1,0,ACS
+Octamethyltrisiloxane [MDM],107-51-7,C[Si](C)(C)O[Si](C)(C)O[Si](C)(C)C,0,ACS
+p-Cymene,99-87-6,Cc1ccc(C(C)C)cc1,0,ACS+GSK
+p-Xylene,106-42-3,Cc1ccc(C)cc1,0,ACS+GSK
+Pentachloroethane,76-01-7,ClC(Cl)C(Cl)(Cl)Cl,0,ACS
+Pentan-3-one,96-22-0,CCC(=O)CC,0,ACS+GSK
+"Pentane-2,4-dione [Acetylacetone]",123-54-6,CC(=O)CC(C)=O,0,ACS
+Perfluorobenzene,392-56-3,Fc1c(F)c(F)c(F)c(F)c1F,0,ACS
+Piperidine,110-89-4,C1CCNCC1,0,ACS
+PnB Glycol Ether [3-Butoxypropan-2-ol],5131-66-8,CCCCOCC(C)O,0,ACS
+PPh Glycol Ether [Propylene glycol phenyl ether],770-35-4,CC(O)COc1ccccc1,0,ACS
+Propan-1-ol,71-23-8,CCCO,0,ACS+GSK
+Propanoic Acid,79-09-4,CCC(=O)O,0,ACS+GSK
+Propyl Formate,110-74-7,CCCOC=O,0,ACS
+"Propylene Carbonate [4-Methyl-1,3-dioxolan-2-one]",108-32-7,CC1COC(=O)O1,0,ACS+GSK
+Pyridazine,289-80-5,c1ccnnc1,0,ACS
+Pyrimidine,289-95-2,c1cncnc1,0,ACS
+Pyrrolidine,123-75-1,C1CCNC1,0,ACS
+t-butyl acetate,540-88-5,CC(=O)OC(C)(C)C,0,GSK
+t-butyl ethyl ether,637-92-3,CCOC(C)(C)C,0,GSK
+TAME [tert-amyl methyl ether],994-05-8,CCC(C)(C)OC,0,ACS+GSK
+tert-Butanol [2-Methylpropan-2-ol],75-65-0,CC(C)(C)O,0,ACS+GSK
+Tetrachloroethene,127-18-4,ClC(Cl)=C(Cl)Cl,0,ACS
+Tetraethylene glycol,112-60-7,OCCOCCOCCOCCO,0,ACS
+Tetraethylsulfamide [TES],2832-49-7,CCN(CC)S(=O)(=O)N(CC)CC,0,ACS
+Tetrahydrothiophene 1-oxide,1600-44-8,O=S1CCCC1,0,ACS
+Tetralin,119-64-2,c1ccc2c(c1)CCCC2,0,ACS
+Tetramethoxymethane,1850-14-2,COC(OC)(OC)OC,0,ACS
+Toluene,108-88-3,Cc1ccccc1,0,ACS+GSK
+TPM Glycol Ether [Tripropylene glycol methyl ether],10213-77-1,COC(C)COC(C)COC(C)CO,0,ACS
+TPnB Glycol Ether [Tripropylene glycol n-butyl ether],55934-93-5,CCCCOC(CC)OC(C)COC(O)CC,0,ACS
+"Triacetin [1,2,3-triacetoxypropane]",102-76-1,CC(=O)OCC(COC(C)=O)OC(C)=O,0,ACS+GSK
+Triethoxymethane [Triethyl orthoformate],122-51-0,CCOC(OCC)OCC,0,ACS
+"1,3-propanediol",504-63-2,OCCCO,1,GSK
+"1,4-butanediol",110-63-4,OCCCCO,1,GSK
+1-Heptanol,111-70-6,CCCCCCCO,1,ACS+GSK
+1-Methoxypropan-2-ol,107-98-2,COCC(C)O,1,ACS
+1-octanol,111-87-5,CCCCCCCCO,1,GSK
+"2,4,6-collidine",108-75-8,Cc1cc(C)nc(C)c1,1,GSK
+2-ethylhexyl acetate,103-09-3,CCCCC(CC)COC(C)=O,1,GSK
+2-Methyl Butanol,137-32-6,CCC(C)CO,1,ACS
+3-Methylbutan-1-ol,123-51-3,CC(C)CCO,1,ACS+GSK
+4-Hydroxy-4-methylpentan-2-one,123-42-2,CC(=O)CC(C)(C)O,1,ACS
+Anisole,100-66-3,COc1ccccc1,1,ACS+GSK
+Butan-1-ol,71-36-3,CCCCO,1,ACS+GSK
+Butan-2-ol,78-92-2,CCC(C)O,1,ACS+GSK
+Butyl Cellosolve [Ethylene glycol monobutyl ether],111-76-2,CCCCOCCO,1,ACS
+Butyl Cellosolve Acetate,112-07-2,CCCCOCCOC(C)=O,1,ACS
+Cyclohexanol,108-93-0,OC1CCCCC1,1,ACS+GSK
+Cyclopentanone,120-92-3,O=C1CCCC1,1,ACS+GSK
+Decamethyltetrasiloxane [MD2M],141-62-8,C[Si](C)(C)O[Si](C)(C)O[Si](C)(C)O[Si](C)(C)C,1,ACS
+Diethyl Carbonate,105-58-8,CCOC(=O)OCC,1,ACS+GSK
+Diethyleneglycol diethyl ether,112-36-7,CCOCCOCCOCC,1,ACS
+dimethyl succinate,106-65-0,COC(=O)CCC(=O)OC,1,GSK
+"Ethane-1,2-diyl diacetate [Ethylene glycol diacetate]",111-55-7,CC(=O)OCC(CO)OC(C)=O,1,ACS+GSK
+Ethanol,64-17-5,CCO,1,ACS+GSK
+Ethyl Acetate,141-78-6,CCOC(C)=O,1,ACS+GSK
+Ethyl Lactate,97-64-3,CCOC(=O)C(C)O,1,ACS+GSK
+Ethylbenzene,100-41-4,CCc1ccccc1,1,ACS
+Ethylcyclohexane,1678-91-7,CCC1CCCCC1,1,ACS
+ethylene carbonate,96-49-1,O=C1OCCO1,1,GSK
+"Ethylene Glycol [1,2-Ethanediol]",107-21-1,OCCO,1,ACS+GSK
+"Hexan-2-one [Methylbutylketone, MBK]",591-78-6,CCCCC(C)=O,1,ACS
+IPA [Propan-2-ol],67-63-0,CC(C)O,1,ACS+GSK
+iso-Butanol [2-Methylpropan-1-ol],78-83-1,CC(C)CO,1,ACS+GSK
+iso-Butyl Acetate,110-19-0,CC(=O)OCC(C)C,1,ACS+GSK
+iso-Propyl Acetate,108-21-4,CC(=O)OC(C)C,1,ACS+GSK
+Isopentyl Acetate [Isoamyl acetate],123-92-2,CC(=O)OCCC(C)C,1,ACS+GSK
+lactic acid,50-21-5,CC(O)C(=O)O,1,GSK
+Methyl Carbitol [2-[2-(Methoxy)ethoxy]ethanol],111-77-3,COCCOCCO,1,ACS
+Methyl Isobutyl Carbinol,108-11-2,CC(C)CC(C)O,1,ACS
+methyl oleate,112-62-9,CCCCCCCCC=CCCCCCCCC(=O)OC,1,GSK
+MIBK [Methyl iso-Butyl Ketone or 4-Methyl-2-pentanone],108-10-1,CC(=O)CC(C)C,1,ACS+GSK
+n-Butyl Acetate,123-86-4,CCCCOC(C)=O,1,ACS+GSK
+N-methylmorpholine [NNM],109-02-4,CN1CCOCC1,1,ACS
+n-octyl acetate,112-14-1,CCCCCCCCOC(C)=O,1,GSK
+n-Pentyl Acetate,628-63-7,CCCCCOC(C)=O,1,ACS+GSK
+n-Pentyl Propionate,624-54-4,CCCCCOC(=O)CC,1,ACS
+n-Propyl acetate,109-60-4,CCCOC(C)=O,1,ACS+GSK
+n-Propyl Propionate,106-36-5,CCCOC(=O)CC,1,ACS
+Pentamethyl Phosphonic Diamide,2511-17-3,CN(C)P(C)(=O)N(C)C,1,ACS
+Pentan-1-ol,71-41-0,CCCCCO,1,ACS+GSK
+Pentan-2-ol,6032-29-7,CCCC(C)O,1,ACS+GSK
+Pentan-2-one,107-87-9,CCCC(C)=O,1,ACS+GSK
+Pentan-3-ol,584-02-1,CCC(O)CC,1,ACS
+Perfluorodecalin,306-94-5,FC1(F)C(F)(F)C(F)(F)C2(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C2(F)C1(F)F,1,ACS
+PMA Glycol Ether [1-methoxy-2-propanol acetate],108-65-6,COCC(C)OC(C)=O,1,ACS
+PnP Glycol Ether [1-Propoxy-2-propanol],1569-01-3,CCCOCC(C)O,1,ACS
+Propyl Cellosolve [2-Propoxyethanol],2807-30-9,CCCOCCO,1,ACS
+Propylene Glycol,57-55-6,CC(O)CO,1,ACS+GSK
+Pyrrole,109-97-7,c1cc[nH]c1,1,ACS
+tert-Amyl Alcohol [2-Methylbutan-2-ol],75-85-4,CCC(C)(C)O,1,ACS+GSK
+Tetrahydrothiophene,110-01-0,C1CCSC1,1,ACS
+Thiophene,110-02-1,c1ccsc1,1,ACS
+Triethanolamine,102-71-6,OCCN(CCO)CCO,1,ACS
+Triethylene Glycol,112-27-6,OCCOCCOCCO,1,ACS+GSK
+Trimethoxymethane [Trimethyl orthoformate],149-73-5,COC(OC)OC,1,ACS
+Water,7732-18-5,O,1,ACS+GSK
