@@ -670,11 +670,9 @@ def convert_network_json(data):
 if __name__ == "__main__":
     import json
 
-    # target = "CN(C)CCOC(c1ccccc1)c1ccccc1"
-    # target = "Cn1c(Cn2ccc(C(F)(F)F)c(Oc3cc(Cl)cc(C#N)c3)c2=O)n[nH]c1=O"
-    target = "CC#CC(=O)N[C@H]1CCCN(c2c(F)cc(C(N)=O)c3[nH]c(C)c(C)c23)C1"
+    target = "CN(C)CCOC(c1ccccc1)c1ccccc1"
 
-    with open(os.path.join("network2.json"), "r") as f:
+    with open(os.path.join("network.json"), "r") as f:
         graph = convert_network_json(json.load(f))
 
     opt = ProcessChemOptimizer()
