@@ -33,12 +33,10 @@ Combined objective (scalarized):
           + Σ_s∈start   w3·ppg[s] * rb[dummy(s)]
 
 Note on scaling:
-  - F1 feasibility penalty      (1−feasibility)/max_steps  ∈ [0, 1]  (normalized by max_steps)
-  - F2 step count               (steps − 1)/(max_steps − 1)  ∈ [0, 1]  (normalized by max_steps − 1)
-  - F3 route cost               (Σppg − ppg_min)/(n_sm_max·ppg_max − ppg_min)  ∈ [0, 1]  (n_sm_max = max_steps − 2)
-  - ppg                         is in $/g units (e.g. 1–100+)
-  - F4 solvent penalty          Σpenalty/max_steps  ∈ [0, 1]  (normalized by max_steps)
-  - F5 AE penalty               Σ(1−AE)/max_steps  ∈ [0, 1]  (normalized by max_steps)
+  All objectives F1–F5 are normalized to [0, 1] via true min-max normalization:
+    f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
+  using reference points computed by compute_ideal_point() / compute_nadir_point().
+  - ppg  is in $/g units (e.g. 1–100+)
   Tune w1/w2/w3/w4/w5 to balance the five terms.
 """
 import csv
@@ -46,10 +44,11 @@ import os
 import tempfile
 from graphlib import TopologicalSorter
 import networkx as nx
-from pulp import LpVariable, LpProblem, LpMinimize, lpSum
+from pulp import LpVariable, LpProblem, LpMinimize, lpSum, value as lp_value
 from rdkit import Chem
 from tqdm import tqdm
 import askcos.global_config as gc
+from askcos.global_config import templatefree
 from askcos.retrosynthetic.mcts.utils import prune
 from askcos.utilities.descriptors import molecular_weight_cached
 
@@ -81,13 +80,7 @@ PROHIBITED_SOLVENTS = {
 class ProcessChemOptimizer:
     def __init__(self, condition_recommender=None):
         """Initialize"""
-        self.chem_dict_start = None
-        self.chem_dict_targ = None
-        self.chem_dict_inter = None
-        self.chem_le = None
-        self.chem_le_rev = None
         self.condition_recommender = condition_recommender
-
         self.graph = None
         self.rxn_dict = None                # reactions dictionary
         self.target_list = None             # target list
@@ -98,7 +91,9 @@ class ProcessChemOptimizer:
         self.rxn_selected_condition = {}    # reaction SMILES → selected condition [cat, solv1, solv2, rgt1, rgt2, temp]
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1]
         self.rxn_condition_candidates = {}  # reaction SMILES → [(penalty, cond_list), ...] all candidates
-        self.encoded_rxn_dict = {}
+        self.evaluator = None
+        self.ideal_point = None   # {1: float, ..., 5: float} — set by compute_ideal_point()
+        self.nadir_point = None   # {1: float, ..., 5: float} — set by compute_nadir_point()
 
     def load(self):
         """
@@ -113,6 +108,10 @@ class ProcessChemOptimizer:
                 info_path=gc.NEURALNET_CONTEXT_REC["info_path"],
                 weights_path=gc.NEURALNET_CONTEXT_REC["weights_path"],
             )
+
+        if self.evaluator is None:
+            from askcos.synthetic.evaluation.evaluator import Evaluator
+            self.evaluator = Evaluator()
 
     def preprocess_graph(self, target, graph):
         """
@@ -130,7 +129,7 @@ class ProcessChemOptimizer:
         self.start_set = set()
         self.ppg_dict = {}
 
-        for node in graph["nodes"]:
+        for node in tqdm(graph["nodes"], desc="evaluating reactions"):
             if node["type"] == "reaction":
                 rxn = node["id"]
                 if rxn not in self.rxn_dict:
@@ -140,8 +139,18 @@ class ProcessChemOptimizer:
                 for rct in rcts.split("."):
                     self.rxn_dict[rxn][rct] = -1
                 self.rxn_dict[rxn][prd] = 1
-                # self.rxn_dict[rxn]["feasibility"] = node["modelMetadata"][0]["normalized_model_score"]
-                self.rxn_dict[rxn]["feasibility"] = node.get("ffScore", 0.0)
+                self.rxn_dict[rxn]["feasibility"] = node.get("ffScore", 0.0)    # Fast Filter
+                # if self.evaluator is None:    # WLN
+                #     from askcos.synthetic.evaluation.evaluator import Evaluator
+                #     self.evaluator = Evaluator()
+                # try:
+                #     eval_res = self.evaluator.evaluate(
+                #         rcts, prd, [[]], forward_scorer=templatefree
+                #     )
+                #     feasibility = eval_res[0]["target"]["prob"]
+                # except Exception:
+                #     feasibility = 0.0
+                # self.rxn_dict[rxn]["feasibility"] = feasibility
 
             elif node["type"] == "chemical" and node["terminal"]:
                 self.start_set.add(node["id"])
@@ -183,7 +192,8 @@ class ProcessChemOptimizer:
         print(f"Loaded {len(self.green_score_dict)} greenness scores "
               f"from '{csv_path}' ({skipped} rows skipped).")
 
-    def _is_prohibited(self, smi):
+    @staticmethod
+    def _is_prohibited(smi):
         """Return True if smi is a prohibited or highly hazardous solvent."""
         if not smi:
             return False
@@ -309,38 +319,26 @@ class ProcessChemOptimizer:
                 self.rxn_ae_penalty[rxn] = 0.5  # neutral fallback
         print(f"Atom economy penalties computed for {len(self.rxn_ae_penalty)} reactions.")
 
-    def optimize_on_graph(self, weights=None, max_steps=5):
+    def _build_lp_components(self):
         """
-        Run multi-objective optimization combining F1, F2, F3, F4, F5.
+        Build all LP components shared across single-objective and multi-objective solves.
 
-        Objective:
-            minimize  Σ_i∈real  [ w1·(1−feasibility[i]) + w2 + w4·solvent_penalty[i] + w5·(1−AE[i]) ] * rb[i]
-                    + Σ_s∈start  w3 * ppg[s] * rb[dummy(s)]
+        Encodes reactions and chemicals, creates dummy supply edges, creates LP variables (r, rb, opti), builds
+        solv_penalty_lookup, and returns a closure add_constraints_fn(prob) that attaches
+        all five constraint groups to any LpProblem.
 
-        Args:
-            weights (list): [w1, w2, w3, w4, w5]
-                w1 — weight for reaction feasibility       (F1)
-                w2 — weight for reaction step count        (F2)
-                w3 — weight for starting material cost     (F3, ppg)
-                w4 — weight for solvent greenness penalty  (F4, Σsolvent_penalty/max_steps ∈ [0,1])
-                w5 — weight for atom economy penalty       (F5, Σ(1−AE)/max_steps ∈ [0,1])
-                Defaults to [0.2, 0.2, 0.2, 0.2, 0.2].
-            max_steps (int): Maximum number of reaction steps (user-defined upper bound).
-                F1 ∈ [0, max_steps] is divided by max_steps → [0, 1].
-                F2 ∈ [1, max_steps] is divided by (max_steps − 1) → [0, 1].
-                F3 route cost ∈ [ppg_min, n_sm_max·ppg_max] is mapped via
-                (Σppg − ppg_min) / (n_sm_max·ppg_max − ppg_min) → [0, 1],
-                where n_sm_max = max_steps − 2 (default 3 SMs for 5-step routes).
+        Returns:
+            tuple of (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
+                      rxn_le, encoded_rxn_dict,
+                      chem_dict_targ, chem_dict_inter, chem_dict_start,
+                      add_constraints_fn)
         """
-        w1, w2, w3, w4, w5 = [float(w) for w in (weights or [0.2, 0.2, 0.2, 0.2, 0.2])]
-
         # Build encoded_rxn_dict from rxn_dict
         rxn_le = {}
         encoded_rxn_dict = {}
         for i, (key, value) in enumerate(self.rxn_dict.items()):
             rxn_le[i] = key
             encoded_rxn_dict[i] = dict(value)  # stoichiometry + feasibility
-        num_rxns = len(encoded_rxn_dict)
 
         # Canonical target
         target_dict = {Chem.MolToSmiles(Chem.MolFromSmiles(self.target_list), True)}
@@ -383,12 +381,6 @@ class ProcessChemOptimizer:
                         else:
                             chem_dict_inter[c] = [[], [key]]
 
-        self.chem_dict_start = chem_dict_start
-        self.chem_dict_targ = chem_dict_targ
-        self.chem_dict_inter = chem_dict_inter
-        self.chem_le = chem_le
-        self.chem_le_rev = chem_le_rev
-
         # Create dummy reactions (one per starting material) and record ppg cost (F3).
         # rb[dummy_id] = 1 iff the starting material is consumed in the selected pathway.
         dummy_edg_start = len(encoded_rxn_dict)
@@ -401,43 +393,6 @@ class ProcessChemOptimizer:
             _id += 1
         real_edg  = range(dummy_edg_start)       # real synthesis steps
         dummy_edg = range(dummy_edg_start, _id)  # starting-material supply steps
-
-        self.encoded_rxn_dict = encoded_rxn_dict
-
-        # F3 normalization bounds — route-level cost mapped to [0, 1].
-        #   min F3 = 1 SM  × ppg_min    (cheapest single starting material)
-        #   max F3 = n_sm_max × ppg_max (most expensive, maximum number of SMs)
-        # n_sm_max = max_steps − 2 (ASKCOS typically suggests 3 SMs for a 5-step route).
-        # ppg_max is capped at the 95th percentile (nearest-rank) to prevent a single
-        # exotic outlier from compressing the entire useful range toward zero.
-        _ppg_vals = [v for v in self.ppg_dict.values() if v > 0.0]
-        ppg_min   = min(_ppg_vals) if _ppg_vals else 0.0
-        if _ppg_vals:
-            _sorted   = sorted(_ppg_vals)
-            _p95_rank = -(-len(_sorted) * 75 // 100)   # ceil(0.95 * n), integer-only
-            ppg_max   = _sorted[min(_p95_rank - 1, len(_sorted) - 1)]
-        else:
-            ppg_max = 1.0
-        # Clip ppg_dict and start_cost so every per-SM value ≤ ppg_max → F3 ∈ [0, 1]
-        self.ppg_dict = {k: min(v, ppg_max) for k, v in self.ppg_dict.items()}
-        start_cost    = {k: min(v, ppg_max) for k, v in start_cost.items()}
-        n_sm_max  = max_steps - 2
-        f3_range  = n_sm_max * ppg_max - ppg_min if n_sm_max * ppg_max != ppg_min else 1.0
-
-        # Encode start / intermediate sets
-        encoded_start_dict = {chem_le[k]: v for k, v in chem_dict_start.items()}
-        inter_set = {chem_le[k] for k in chem_dict_inter}
-
-        print("\n")
-        print("number of starting materials: ", len(encoded_start_dict))
-        print("number of intermediates:      ", len(inter_set))
-        print("number of reactions:          ", num_rxns)
-        print("weights — w1 (feasibility): {:.3f}  |  w2 (steps): {:.3f}  |  w3 (ppg): {:.3f}  |  w4 (solvent): {:.3f}  |  w5 (AE): {:.3f}".format(w1, w2, w3, w4, w5))
-        print("\n")
-
-        print("*************************************************")
-        print("Performing process chemical synthesis planning...")
-        print("*************************************************\n")
 
         # Build condition lookup from ALL candidate condition sets per reaction
         # (populated by predict_conditions; each entry is a list of up to 10
@@ -478,11 +433,9 @@ class ProcessChemOptimizer:
                 cat="Binary",
             )
 
-        prob = LpProblem("Network analysis", LpMinimize)
-
         # Per-reaction, per-option penalty lookup for F4
-        # penalty_lookup[i][j] = solvent penalty for reaction i, condition option j
-        penalty_lookup = {
+        # solv_penalty_lookup[i][j] = solvent penalty for reaction i, condition option j
+        solv_penalty_lookup = {
             i: {
                 j: self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [])])[j][0]
                 for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [])])))
@@ -490,54 +443,209 @@ class ProcessChemOptimizer:
             for i in real_edg
         }
 
-        # Combined objective
-        #   F1 term: w1·(1−feasibility[i])/max_steps             — normalized to [0,1] (max_steps is upper bound)
-        #   F2 term: w2/(max_steps−1)                            — normalized to [0,1] (min=1 step, max=max_steps)
-        #   F4 term: (w4/max_steps)·Σ_j penalty[i][j]·opti[i][j] — normalized to [0,1] (min=0, max=max_steps)
-        #   F5 term: w5·(1−AE[i])/max_steps                      — normalized to [0,1] (min=0, max=max_steps)
-        # F1, F2, F5 act on rb[i]; F4 acts on opti[i][j] over real_edg.
-        #   F3 term: w3·ppg[s]/f3_range                          — normalized to [0,1]; min=1·ppg_min, max=n_sm_max·ppg_max
-        # F3 acts on rb[dummy(s)] over dummy_edg → separate lpSum.
-        prob += (
-            lpSum([
-                (w1 * (1.0 - encoded_rxn_dict[i]["feasibility"]) / max_steps
-                 + w2 / (max_steps - 1)
-                 + w5 * self.rxn_ae_penalty.get(rxn_le[i], 0.5) / max_steps) * rb[i]
-                + (w4 / max_steps) * lpSum([penalty_lookup[i][j] * opti[i][j] for j in penalty_lookup[i]])
-                for i in real_edg
-            ])
-            + lpSum([w3 * start_cost[i] / f3_range * rb[i] for i in dummy_edg])
-            - w2 / (max_steps - 1)         # F2 offset: completes (selected steps−1)/(max_steps−1) ∈ [0,1]
-            - w3 * ppg_min / f3_range      # F3 offset: completes (Σppg−ppg_min)/(n_sm_max·ppg_max−ppg_min) ∈ [0,1]
+        def add_constraints_fn(prob):
+            # Target flow constraints: exactly one pathway reaches a target
+            for target in chem_dict_targ:
+                rxn_to_target = [
+                    k for k, v in encoded_rxn_dict.items() if target in v and v[target] == 1
+                ]
+                rxn_from_target = [
+                    k for k, v in encoded_rxn_dict.items() if target in v and v[target] == -1
+                ]
+                prob += lpSum([r[i] for i in rxn_to_target]) == 1 + lpSum([r[i] for i in rxn_from_target])
+
+            # Intermediate flow conservation: flow in == flow out
+            for inter, related_rxns in chem_dict_inter.items():
+                prob += lpSum([r[i] for i in related_rxns[0]]) == lpSum([r[j] for j in related_rxns[1]])
+
+            # Starting material flow conservation
+            for start, related_rxns in chem_dict_start.items():
+                prob += lpSum([r[i] for i in related_rxns[0]]) == lpSum([r[i] for i in related_rxns[1]])
+
+            # Reaction selection: rb[i] = 1 iff r[i] > 0
+            for key in encoded_rxn_dict.keys():
+                prob += rb[key] >= r[key]
+                prob += rb[key] <= r[key]
+
+            # Option selection: exactly one condition option chosen per selected reaction
+            # Σ_j opti[i][j] == rb[i]  (0 if reaction not selected, 1 if selected)
+            for i in real_edg:
+                prob += lpSum([opti[i][j] for j in solv_penalty_lookup[i]]) == rb[i]
+
+        return (
+            r, rb, opti,
+            real_edg, dummy_edg,
+            solv_penalty_lookup, start_cost,
+            rxn_le, encoded_rxn_dict,
+            chem_dict_targ, chem_dict_inter, chem_dict_start,
+            add_constraints_fn,
         )
 
-        # Flow constraints: exactly one pathway reaches a target
-        for target in tqdm(chem_dict_targ, desc="target constraints"):
-            rxn_to_target = [
-                k for k, v in encoded_rxn_dict.items() if target in v and v[target] == 1
-            ]
-            rxn_from_target = [
-                k for k, v in encoded_rxn_dict.items() if target in v and v[target] == -1
-            ]
-            prob += lpSum([r[i] for i in rxn_to_target]) == 1 + lpSum([r[i] for i in rxn_from_target])
+    def compute_ideal_point(self) -> dict:
+        """
+        Compute the ideal point by independently minimizing each of F1–F5.
 
-        # Intermediate flow conservation: flow in == flow out
-        for inter, related_rxns in tqdm(chem_dict_inter.items(), desc="intermediate constraints"):
-            prob += lpSum([r[i] for i in related_rxns[0]]) == lpSum([r[j] for j in related_rxns[1]])
+        Solves 5 single-objective LpMinimize problems, one per objective.  The
+        resulting raw optimal values form the lower reference bounds used for
+        true min-max normalization:
+            f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
 
-        # Starting material flow conservation
-        for start, related_rxns in tqdm(chem_dict_start.items(), desc="start constraints"):
-            prob += lpSum([r[i] for i in related_rxns[0]]) == lpSum([r[i] for i in related_rxns[1]])
+        Must be called after preprocess_graph(), predict_conditions(), and
+        calculate_atom_economy().  Results are stored in self.ideal_point and
+        also returned.
 
-        # Reaction selection: rb[i] = 1 iff r[i] > 0
-        for key in tqdm(encoded_rxn_dict.keys(), desc="selection constraints"):
-            prob += rb[key] >= r[key]
-            prob += rb[key] <= r[key]
+        Returns:
+            dict: {1: f1_min, 2: f2_min, 3: f3_min, 4: f4_min, 5: f5_min}
+                  Raw (un-normalized) optimal values for each objective.
+        """
+        (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
+         rxn_le, encoded_rxn_dict,
+         chem_dict_targ, chem_dict_inter, chem_dict_start,
+         add_constraints_fn) = self._build_lp_components()
 
-        # Option selection: exactly one condition option chosen per selected reaction
-        # Σ_j opti[i][j] == rb[i]  (0 if reaction not selected, 1 if selected)
-        for i in real_edg:
-            prob += lpSum([opti[i][j] for j in penalty_lookup[i]]) == rb[i]
+        f1_expr = lpSum([(1.0 - encoded_rxn_dict[i]["feasibility"]) * rb[i] for i in real_edg])
+        f2_expr = lpSum([rb[i] for i in real_edg])
+        f3_expr = lpSum([start_cost[i] * rb[i] for i in dummy_edg])
+        f4_expr = lpSum([
+            lpSum([solv_penalty_lookup[i][j] * opti[i][j] for j in solv_penalty_lookup[i]])
+            for i in real_edg
+        ])
+        f5_expr = lpSum([self.rxn_ae_penalty.get(rxn_le[i], 0.5) * rb[i] for i in real_edg])
+
+        exprs = {1: f1_expr, 2: f2_expr, 3: f3_expr, 4: f4_expr, 5: f5_expr}
+        ideal = {}
+
+        print("\nComputing ideal point (5 single-objective minimization)...\n")
+        for idx, expr in exprs.items():
+            prob = LpProblem(f"F{idx}_min", LpMinimize)
+            prob += expr
+            add_constraints_fn(prob)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                prob.writeLP(os.path.join(tmpdir, f"f{idx}_min.lp"))
+                prob.solve()
+            raw_val = lp_value(prob.objective)
+            if raw_val is None:
+                raise RuntimeError(
+                    f"F{idx} single-objective minimization LP is infeasible. "
+                    "Check graph connectivity."
+                )
+            ideal[idx] = raw_val
+            print(f"  F{idx} ideal (min) = {raw_val:.6f}\n")
+
+        self.ideal_point = ideal
+        return ideal
+
+    def compute_nadir_point(self) -> dict:
+        """
+        Compute the nadir point by independently maximizing each of F1–F5.
+
+        Solves 5 single-objective problems (minimize −F_i, equivalent to
+        maximizing F_i), one per objective.  The resulting raw worst-case values
+        form the upper reference bounds for true min-max normalization:
+            f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
+
+        Must be called after preprocess_graph(), predict_conditions(), and
+        calculate_atom_economy().  Results are stored in self.nadir_point and
+        also returned.
+
+        Returns:
+            dict: {1: f1_max, 2: f2_max, 3: f3_max, 4: f4_max, 5: f5_max}
+                  Raw (un-normalized) worst-case values for each objective.
+        """
+        (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
+         rxn_le, encoded_rxn_dict,
+         chem_dict_targ, chem_dict_inter, chem_dict_start,
+         add_constraints_fn) = self._build_lp_components()
+
+        f1_expr = lpSum([(1.0 - encoded_rxn_dict[i]["feasibility"]) * rb[i] for i in real_edg])
+        f2_expr = lpSum([rb[i] for i in real_edg])
+        f3_expr = lpSum([start_cost[i] * rb[i] for i in dummy_edg])
+        f4_expr = lpSum([
+            lpSum([solv_penalty_lookup[i][j] * opti[i][j] for j in solv_penalty_lookup[i]])
+            for i in real_edg
+        ])
+        f5_expr = lpSum([self.rxn_ae_penalty.get(rxn_le[i], 0.5) * rb[i] for i in real_edg])
+
+        exprs = {1: f1_expr, 2: f2_expr, 3: f3_expr, 4: f4_expr, 5: f5_expr}
+        nadir = {}
+
+        print("Computing nadir point (5 single-objective maximization)...\n")
+        for idx, expr in exprs.items():
+            prob = LpProblem(f"F{idx}_max", LpMinimize)
+            prob += -1 * expr   # minimize −F_i ≡ maximize F_i
+            add_constraints_fn(prob)
+            with tempfile.TemporaryDirectory() as tmpdir:
+                prob.writeLP(os.path.join(tmpdir, f"f{idx}_max.lp"))
+                prob.solve()
+            raw_val = lp_value(prob.objective)
+            if raw_val is None:
+                raise RuntimeError(
+                    f"F{idx} single-objective maximization LP is infeasible. "
+                    "Check graph connectivity."
+                )
+            nadir[idx] = -raw_val   # negate back to recover max F_i value
+            print(f"  F{idx} nadir  (max) = {nadir[idx]:.6f}\n")
+
+        self.nadir_point = nadir
+        return nadir
+
+    def optimize_on_graph(self, weights=None):
+        """
+        Run multi-objective optimization combining F1, F2, F3, F4, F5.
+
+        Uses true min-max normalization with reference points computed by
+        compute_ideal_point() / compute_nadir_point():
+            f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
+
+        Args:
+            weights (list): [w1, w2, w3, w4, w5]
+                w1 — weight for reaction feasibility       (F1)
+                w2 — weight for reaction step count        (F2)
+                w3 — weight for starting material cost     (F3, ppg)
+                w4 — weight for solvent greenness penalty  (F4)
+                w5 — weight for atom economy penalty       (F5)
+                Defaults to [0.2, 0.2, 0.2, 0.2, 0.2].
+        """
+        w1, w2, w3, w4, w5 = [float(w) for w in (weights or [0.2, 0.2, 0.2, 0.2, 0.2])]
+
+        (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
+         rxn_le, encoded_rxn_dict,
+         chem_dict_targ, chem_dict_inter, chem_dict_start,
+         add_constraints_fn) = self._build_lp_components()
+
+        print("Performing process chemical synthesis planning...")
+
+        f1_expr = lpSum([(1.0 - encoded_rxn_dict[i]["feasibility"]) * rb[i] for i in real_edg])
+        f2_expr = lpSum([rb[i] for i in real_edg])
+        f3_expr = lpSum([start_cost[i] * rb[i] for i in dummy_edg])
+        f4_expr = lpSum([
+            lpSum([solv_penalty_lookup[i][j] * opti[i][j] for j in solv_penalty_lookup[i]])
+            for i in real_edg
+        ])
+        f5_expr = lpSum([self.rxn_ae_penalty.get(rxn_le[i], 0.5) * rb[i] for i in real_edg])
+
+        # True min-max normalization: (Fi − ideal_i) / max(nadir_i − ideal_i, ε)
+        # Ideal-point offset terms are included so the objective value is truly in
+        # [0, 1]. They are constant and do not affect which solution is optimal.
+        def _scale(i):
+            return 1.0 / max(self.nadir_point[i] - self.ideal_point[i], 1e-8)
+
+        objective = (
+            w1 * _scale(1) * f1_expr
+            + w2 * _scale(2) * f2_expr
+            + w3 * _scale(3) * f3_expr
+            + w4 * _scale(4) * f4_expr
+            + w5 * _scale(5) * f5_expr
+            - w1 * _scale(1) * self.ideal_point[1]   # F1 offset: shifts range to [0, 1]
+            - w2 * _scale(2) * self.ideal_point[2]   # F2 offset
+            - w3 * _scale(3) * self.ideal_point[3]   # F3 offset
+            - w4 * _scale(4) * self.ideal_point[4]   # F4 offset
+            - w5 * _scale(5) * self.ideal_point[5]   # F5 offset
+        )
+
+        prob = LpProblem("Network analysis", LpMinimize)
+        prob += objective
+        add_constraints_fn(prob)
 
         print("Optimization problem set up. Solving...")
 
@@ -545,16 +653,11 @@ class ProcessChemOptimizer:
             prob.writeLP(os.path.join(tmpdir, "askcos_optimization_prob.lp"))
             prob.solve()
 
-        print("\n")
-        print("*************************************************")
-        print("Summarizing optimal solution...")
-        print("*************************************************\n")
-
         selected_rxns_id_list = []
         used_start = set()
         selected_cond_option = {}  # rxn_id (int) → j (int), the chosen option index
         for v in prob.variables():
-            print(v.name, "=", v.varValue)
+            # print(v.name, "=", v.varValue)
             if v.name.startswith("reaction_") and v.varValue is not None and v.varValue > 0.5:
                 rxn_no = int(v.name.split("_")[1])
                 if rxn_no in real_edg:
@@ -581,19 +684,26 @@ class ProcessChemOptimizer:
                 ):
                     used_inter.add(chem)
 
-        # Compute per-objective contributions for reporting
-        f1_total = sum(1.0 - encoded_rxn_dict[i]["feasibility"] for i in selected_rxns_id_list) / max_steps
-        f2_total = (len(selected_rxns_id_list) - 1) / (max_steps - 1)
-        f3_total = (sum(self.ppg_dict.get(s, 0.0) for s in used_start) - ppg_min) / f3_range
-        f4_total = sum(
-            penalty_lookup[i].get(selected_cond_option.get(i, 0), 0.5)
+        # Compute raw per-objective sums from the selected route
+        f1_raw = sum(1.0 - encoded_rxn_dict[i]["feasibility"] for i in selected_rxns_id_list)
+        f2_raw = float(len(selected_rxns_id_list))
+        f3_raw = sum(self.ppg_dict.get(s, 0.0) for s in used_start)
+        f4_raw = sum(
+            solv_penalty_lookup[i].get(selected_cond_option.get(i, 0), 0.5)
             for i in selected_rxns_id_list
-        ) / max_steps
-        f5_total = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list) / max_steps
+        )
+        f5_raw = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
 
-        print("number of selected reaction steps:  ", f2_total)
-        print("number of starting materials:       ", len(used_start))
-        print("number of intermediates:            ", len(used_inter))
+        # Normalize to [0, 1] for reporting (true min-max normalization)
+        def _norm(i, raw):
+            return (raw - self.ideal_point[i]) / max(
+                self.nadir_point[i] - self.ideal_point[i], 1e-8
+            )
+        f1_total = _norm(1, f1_raw)
+        f2_total = _norm(2, f2_raw)
+        f3_total = _norm(3, f3_raw)
+        f4_total = _norm(4, f4_raw)
+        f5_total = _norm(5, f5_raw)
         print("F1 (normalized feasibility penalties):  {:.4f}".format(f1_total))
         print("F2 (normalized step count):             {:.4f}".format(f2_total))
         print("F3 (normalized total ppg):              {:.4f}".format(f3_total))
@@ -676,11 +786,29 @@ if __name__ == "__main__":
         graph = convert_network_json(json.load(f))
 
     opt = ProcessChemOptimizer()
-    opt.load_green_score(os.path.join("extended_solvent_list.csv"))    # must come before predict_conditions
+    opt.load_green_score(os.path.join("extended_solvent_list.csv"))     # must come before predict_conditions
     opt.load()                                                          # load condition recommender
     opt.preprocess_graph(target, graph)
     opt.predict_conditions()                                            # derive F4 solvent penalties
     opt.calculate_atom_economy()                                        # derive F5 AE penalties (no model needed)
 
-    # Equal weighting across all five objectives
-    opt.optimize_on_graph(weights=[0.2, 0.2, 0.2, 0.2, 0.2], max_steps=5)
+    # Compute ideal and nadir reference points (10 MILP solves, one-time cost).
+    # These are reused across all subsequent optimize_on_graph calls, enabling
+    # true min-max normalization: f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i).
+    opt.compute_ideal_point()
+    opt.compute_nadir_point()
+
+    # Sweep over weight combinations — preprocessing and reference points run only once above
+    weight_configs = [
+        [0.2, 0.2, 0.2, 0.2, 0.2],
+        [0.6, 0.1, 0.1, 0.1, 0.1],
+        [0.1, 0.6, 0.1, 0.1, 0.1],
+        [0.1, 0.1, 0.6, 0.1, 0.1],
+        [0.1, 0.1, 0.1, 0.6, 0.1],
+        [0.1, 0.1, 0.1, 0.1, 0.6],
+        # add more as needed
+    ]
+
+    for w in weight_configs:
+        print(f"\n=== weights: {w} ===\n")
+        opt.optimize_on_graph(weights=w)
