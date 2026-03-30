@@ -608,7 +608,7 @@ class ProcessChemOptimizer:
             - w5 * _scale(5) * self.ideal_point[5]   # F5 offset
         )
 
-        prob = LpProblem("Network analysis", LpMinimize)
+        prob = LpProblem("RouteDesign", LpMinimize)
         prob += objective
         add_constraints_fn(prob)
 
