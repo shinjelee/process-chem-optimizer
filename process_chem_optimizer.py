@@ -6,13 +6,11 @@ Multi-objective optimizer combining:
   F4 — minimize solvent greenness penalty:       minimize Σ_i∈real  penalty[i]  * rb[i]
   F5 — maximize atom economy (AE):               minimize Σ_i∈real  (1−AE[i])   * rb[i]
 
-F1, F2, F4, and F5 all act on rb[i] over real reactions and collapse into a
-single coefficient per reaction.  F3 acts on rb[dummy(s)] over dummy supply
-reactions.
+F1, F2, F4, and F5 all act on rb[i] over real reactions.  F3 acts on rb[dummy(s)] over dummy supply reactions.
 
-For F4, the top-10 condition set is obtained from the neural-network context
-recommender for each reaction.  Its greenness score is looked up from extended_solvent_list.csv
-(score ∈ {−1 hazard, 0 neutral, +1 safe}) and converted to a penalty so that minimizing the penalty favors greener solvents:
+For F4, the top-10 condition set is obtained from the neural-network context recommender for each reaction.  Its
+greenness score is looked up from extended_solvent_list.csv (score ∈ {−1 hazard, 0 neutral, +1 safe}) and converted
+to a penalty so that minimizing the penalty favors greener solvents:
 
     score  →  penalty
        -   →    0.0   (no solvent)
@@ -23,21 +21,19 @@ recommender for each reaction.  Its greenness score is looked up from extended_s
 For F5, atom economy (AE) is calculated purely from the reaction SMILES:
     AE(i) = MW(product) / Σ MW(reactants)   ∈ [0, 1]
     penalty(i) = 1 − AE(i)                  ∈ [0, 1]
-No additional model is required.  Note that per-reaction AE is preferred over
-per-reaction PMI here because PMI is inherently a route-level cumulative metric
-that requires solvent molar quantities (not available from the v1 condition
-recommender), whereas AE is a well-established per-step green chemistry metric.
+No additional model is required.  Note that per-reaction AE is preferred over per-reaction PMI here because PMI is
+inherently a route-level cumulative metric that requires reagent molar quantities (not available from the v1
+condition recommender), whereas AE is a well-established per-step green chemistry metric.
 
 Combined objective (scalarized):
-  minimize  Σ_i∈real  [ w1·(1−feasibility[i]) + w2 + w4·solvent_penalty[i] + w5·(1−AE[i]) ] * rb[i]
+  minimize  Σ_i∈real  [ w1·(1−feasibility[i]) + w2 + w4·penalty[i] + w5·(1−AE[i]) ] * rb[i]
           + Σ_s∈start   w3·ppg[s] * rb[dummy(s)]
+  Tune w1/w2/w3/w4/w5 to balance the five terms.
 
 Note on scaling:
-  All objectives F1–F5 are normalized to [0, 1] via true min-max normalization:
+  All objectives F1–F5 are normalized to [0, 1] via min-max normalization:
     f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
   using reference points computed by compute_ideal_point() / compute_nadir_point().
-  - ppg  is in $/g units (e.g. 1–100+)
-  Tune w1/w2/w3/w4/w5 to balance the five terms.
 """
 import csv
 import os
@@ -87,18 +83,16 @@ class ProcessChemOptimizer:
         self.start_set = None               # starting materials set
         self.ppg_dict = None                # purchase price per gram for starting materials
         self.green_score_dict = {}          # solvent SMILES → greenness score {-1, 0, 1}
-        self.rxn_solvent_penalty = {}       # reaction SMILES → F4 solvent penalty in [0, 1]
-        self.rxn_selected_condition = {}    # reaction SMILES → selected condition [cat, solv1, solv2, rgt1, rgt2, temp]
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1]
         self.rxn_condition_candidates = {}  # reaction SMILES → [(penalty, cond_list), ...] all candidates
         self.evaluator = None
-        self.ideal_point = None   # {1: float, ..., 5: float} — set by compute_ideal_point()
-        self.nadir_point = None   # {1: float, ..., 5: float} — set by compute_nadir_point()
+        self.ideal_point = None             # {1: float, ..., 5: float} — set by compute_ideal_point()
+        self.nadir_point = None             # {1: float, ..., 5: float} — set by compute_nadir_point()
 
     def load(self):
         """
         Load the neural-network context recommender model.
-        Must be called before predict_conditions().
+        Must be called before predict_conditions_and_penalize().
         """
         if self.condition_recommender is None:
             from askcos.synthetic.context.neuralnetwork import NeuralNetContextRecommender
@@ -113,12 +107,13 @@ class ProcessChemOptimizer:
             from askcos.synthetic.evaluation.evaluator import Evaluator
             self.evaluator = Evaluator()
 
-    def preprocess_graph(self, target, graph):
+    def preprocess_graph_and_evaluate(self, target, graph):
         """
         Preprocess the tree builder graph to extract necessary data from it.
+        Evaluate reactions using Fast Filter or WLN Predictor.
 
         Args:
-            target (str): target molecule's SMILES
+            target (str): target molecule SMILES
             graph (dict): tree builder reaction network in node-link format
         """
         nx_graph = nx.node_link_graph(graph)
@@ -164,14 +159,14 @@ class ProcessChemOptimizer:
 
         Expected columns: Name, CAS, SMILES, Score, Source
         (as produced by combine_solvent_lists.py from the ACS and GSK solvent lists).
+
         Score ∈ {-1, 0, 1}:
           -1 — avoid (hazardous / undesirable)
            0 — neutral
           +1 — preferred (green / desirable)
 
-        SMILES are re-canonicalized via RDKit on load so lookups are robust to
-        formatting differences.  Rows whose SMILES cannot be parsed are skipped
-        with a warning.
+        SMILES are re-canonicalized via RDKit on load so lookups are robust to formatting differences.  Rows whose
+        SMILES cannot be parsed are skipped with a warning.
 
         Args:
             csv_path (str): path to the CSV file (e.g. "extended_solvent_list.csv")
@@ -214,15 +209,14 @@ class ProcessChemOptimizer:
         raw = self.green_score_dict.get(canonical, 0)  # default neutral
         return {1: 1, 0: 2, -1: 3}[raw]
 
-    def predict_conditions(self):
+    def predict_conditions_and_penalize(self):
         """
-        For each reaction in rxn_dict, query the top-10 recommended condition sets,
-        score each by the greenness of the solvent system (indices 1 and 2 in the
-        6-item list [catalyst, solvent1, solvent2, reagent1, reagent2, temperature]),
-        and select the candidate with the lowest combined solvent penalty.
+        For each reaction in rxn_dict, query the top-10 recommended condition sets, score each by the greenness of
+        the solvent system (indices 1 and 2 in the 6-item list [catalyst, solvent1, solvent2, reagent1, reagent2,
+        temperature]), and store the combined solvent penalty values for each set.
 
-        Solvents are treated as a co-solvent system. Each solvent is scored on a
-        0–3 penalty scale, and the two scores are combined additively:
+        Solvents are treated as a co-solvent system. Each solvent is scored on a 0–3 penalty scale, and the two
+        scores are combined additively:
 
             penalty = (s1_score + s2_score) / 6
 
@@ -234,20 +228,11 @@ class ProcessChemOptimizer:
 
         Combined penalty range: 0.0 (no solvents) → 1.0 (both hazardous).
 
-        Selection rule:
-            best candidate = argmin(penalty_0, ..., penalty_9)
-            Ties are broken by model rank (first occurrence wins).
-
-        Results are stored in:
-            self.rxn_solvent_penalty     — penalty of the selected condition's solvent
-            self.rxn_selected_condition  — full condition list of the selected candidate
         Must be called after load() and load_green_score().
         """
         if self.condition_recommender is None:
             self.load()
 
-        self.rxn_solvent_penalty = {}
-        self.rxn_selected_condition = {}
         self.rxn_condition_candidates = {}
 
         for rxn in tqdm(self.rxn_dict.keys(), desc="predicting conditions"):
@@ -256,7 +241,7 @@ class ProcessChemOptimizer:
                     rxn, n=10, return_separate=True
                 )
             except Exception as e:
-                print(f"  [predict_conditions] warning: {e} — defaulting to neutral for {rxn[:60]}")
+                print(f"  [predict_conditions_and_penalize] warning: {e} — defaulting to neutral for {rxn[:60]}")
                 uncleaned_contexts = []
 
             # Score each candidate as a co-solvent system: penalty = (s1 + s2) / 6
@@ -271,39 +256,26 @@ class ProcessChemOptimizer:
                     penalty = (self._solvent_score(s1_smi) + self._solvent_score(s2_smi)) / 6
                 candidates.append((penalty, cond_set))
 
-            if candidates:
-                # Pick the lowest penalty; ties broken by first occurrence (highest model rank)
-                best_penalty, best_cond = min(candidates, key=lambda x: x[0])
-            else:
-                best_penalty = 2 / 3  # both solvents neutral — conservative fallback
-                best_cond = []
-
-            self.rxn_solvent_penalty[rxn] = best_penalty
-            self.rxn_selected_condition[rxn] = best_cond
-
             # Store all candidates as (penalty, cond_set) in model-rank order
             self.rxn_condition_candidates[rxn] = candidates if candidates else [(2 / 3, [])]
 
     def calculate_atom_economy(self):
         """
-        Calculate atom economy (AE) for each reaction in rxn_dict and store
-        the penalty (1 − AE) in self.rxn_ae_penalty.
+        Calculate atom economy (AE) for each reaction in rxn_dict and store the penalty (1 − AE) in self.rxn_ae_penalty.
 
             AE(i) = MW(product) / Σ MW(reactants)    ∈ [0, 1]
             penalty(i) = 1 − AE(i)                   ∈ [0, 1]
 
-        AE is computed from the reaction SMILES alone using
-        molecular_weight_cached — no additional model is required.
+        AE is computed from the reaction SMILES alone using molecular_weight_cached — no additional model is required.
 
         Why AE instead of PMI:
-          - PMI is a route-level cumulative metric and requires solvent molar
-            quantities, which the v1 condition recommender does not provide.
-          - AE is a standard per-reaction green chemistry metric fully
-            derivable from SMILES.
+          - PMI is a route-level cumulative metric and requires solvent molar quantities, which the v1 condition
+            recommender does not provide.
+          - AE is a standard per-reaction green chemistry metric fully derivable from SMILES.
 
         Reactions where MW calculation fails default to penalty = 0.5 (neutral).
-        AE values > 1 (possible when unlisted reagents contribute atoms) are
-        clamped to 1 so that the penalty stays in [0, 1].
+        AE values > 1 (possible when unlisted reagents contribute atoms) are clamped to 1 so that the penalty stays
+        in [0, 1].
         """
         self.rxn_ae_penalty = {}
         for rxn in self.rxn_dict:
@@ -323,9 +295,9 @@ class ProcessChemOptimizer:
         """
         Build all LP components shared across single-objective and multi-objective solves.
 
-        Encodes reactions and chemicals, creates dummy supply edges, creates LP variables (r, rb, opti), builds
-        solv_penalty_lookup, and returns a closure add_constraints_fn(prob) that attaches
-        all five constraint groups to any LpProblem.
+        Encodes reactions and chemicals, creates dummy supply edges, creates LP variables (r, rb, opti),
+        builds solv_penalty_lookup, and returns a closure add_constraints_fn(prob) that attaches all five constraint
+        groups to any LpProblem.
 
         Returns:
             tuple of (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
@@ -395,7 +367,7 @@ class ProcessChemOptimizer:
         dummy_edg = range(dummy_edg_start, _id)  # starting-material supply steps
 
         # Build condition lookup from ALL candidate condition sets per reaction
-        # (populated by predict_conditions; each entry is a list of up to 10
+        # (populated by predict_conditions_and_penalize; each entry is a list of up to 10
         # (penalty, cond_list) tuples — the LP will choose one per reaction)
         cond_le = {}      # int → condition chemical SMILES
         cond_le_rev = {}  # condition chemical SMILES → int
@@ -473,9 +445,7 @@ class ProcessChemOptimizer:
                 prob += lpSum([opti[i][j] for j in solv_penalty_lookup[i]]) == rb[i]
 
         return (
-            r, rb, opti,
-            real_edg, dummy_edg,
-            solv_penalty_lookup, start_cost,
+            r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
             rxn_le, encoded_rxn_dict,
             chem_dict_targ, chem_dict_inter, chem_dict_start,
             add_constraints_fn,
@@ -485,18 +455,16 @@ class ProcessChemOptimizer:
         """
         Compute the ideal point by independently minimizing each of F1–F5.
 
-        Solves 5 single-objective LpMinimize problems, one per objective.  The
-        resulting raw optimal values form the lower reference bounds used for
-        true min-max normalization:
+        Solves 5 single-objective LpMinimize problems, one per objective.  The resulting raw optimal values form the
+        lower reference bounds used for min-max normalization:
             f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
 
-        Must be called after preprocess_graph(), predict_conditions(), and
-        calculate_atom_economy().  Results are stored in self.ideal_point and
-        also returned.
+        Must be called after preprocess_graph_and_evaluate(), predict_conditions_and_penalize(),
+        and calculate_atom_economy().  Results are stored in self.ideal_point and also returned.
 
         Returns:
             dict: {1: f1_min, 2: f2_min, 3: f3_min, 4: f4_min, 5: f5_min}
-                  Raw (un-normalized) optimal values for each objective.
+                  Raw (un-normalized) best-case values for each objective.
         """
         (r, rb, opti, real_edg, dummy_edg, solv_penalty_lookup, start_cost,
          rxn_le, encoded_rxn_dict,
@@ -539,14 +507,12 @@ class ProcessChemOptimizer:
         """
         Compute the nadir point by independently maximizing each of F1–F5.
 
-        Solves 5 single-objective problems (minimize −F_i, equivalent to
-        maximizing F_i), one per objective.  The resulting raw worst-case values
-        form the upper reference bounds for true min-max normalization:
+        Solves 5 single-objective problems (minimize −F_i, equivalent to maximizing F_i), one per objective.  The
+        resulting raw worst-case values form the upper reference bounds for min-max normalization:
             f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
 
-        Must be called after preprocess_graph(), predict_conditions(), and
-        calculate_atom_economy().  Results are stored in self.nadir_point and
-        also returned.
+        Must be called after preprocess_graph_and_evaluate(), predict_conditions_and_penalize(),
+        and calculate_atom_economy().  Results are stored in self.nadir_point and also returned.
 
         Returns:
             dict: {1: f1_max, 2: f2_max, 3: f3_max, 4: f4_max, 5: f5_max}
@@ -589,21 +555,20 @@ class ProcessChemOptimizer:
         self.nadir_point = nadir
         return nadir
 
-    def optimize_on_graph(self, weights=None):
+    def optimize_on_graph(self, weights: object = None) -> None:
         """
         Run multi-objective optimization combining F1, F2, F3, F4, F5.
 
-        Uses true min-max normalization with reference points computed by
-        compute_ideal_point() / compute_nadir_point():
+        Uses min-max normalization with reference points computed by compute_ideal_point() / compute_nadir_point():
             f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i)
 
         Args:
             weights (list): [w1, w2, w3, w4, w5]
-                w1 — weight for reaction feasibility       (F1)
-                w2 — weight for reaction step count        (F2)
-                w3 — weight for starting material cost     (F3, ppg)
-                w4 — weight for solvent greenness penalty  (F4)
-                w5 — weight for atom economy penalty       (F5)
+                w1 — weight for reaction feasibility penalty    (F1)
+                w2 — weight for reaction step count             (F2)
+                w3 — weight for starting material cost          (F3)
+                w4 — weight for solvent greenness penalty       (F4)
+                w5 — weight for atom economy penalty            (F5)
                 Defaults to [0.2, 0.2, 0.2, 0.2, 0.2].
         """
         w1, w2, w3, w4, w5 = [float(w) for w in (weights or [0.2, 0.2, 0.2, 0.2, 0.2])]
@@ -624,9 +589,9 @@ class ProcessChemOptimizer:
         ])
         f5_expr = lpSum([self.rxn_ae_penalty.get(rxn_le[i], 0.5) * rb[i] for i in real_edg])
 
-        # True min-max normalization: (Fi − ideal_i) / max(nadir_i − ideal_i, ε)
-        # Ideal-point offset terms are included so the objective value is truly in
-        # [0, 1]. They are constant and do not affect which solution is optimal.
+        # Min-max normalization: (Fi − ideal_i) / max(nadir_i − ideal_i, ε)
+        # Ideal-point offset terms are included so the objective value is truly in [0, 1]. They are constant and do
+        # not affect optimal solution.
         def _scale(i):
             return 1.0 / max(self.nadir_point[i] - self.ideal_point[i], 1e-8)
 
@@ -636,7 +601,7 @@ class ProcessChemOptimizer:
             + w3 * _scale(3) * f3_expr
             + w4 * _scale(4) * f4_expr
             + w5 * _scale(5) * f5_expr
-            - w1 * _scale(1) * self.ideal_point[1]   # F1 offset: shifts range to [0, 1]
+            - w1 * _scale(1) * self.ideal_point[1]   # F1 offset
             - w2 * _scale(2) * self.ideal_point[2]   # F2 offset
             - w3 * _scale(3) * self.ideal_point[3]   # F3 offset
             - w4 * _scale(4) * self.ideal_point[4]   # F4 offset
@@ -684,7 +649,7 @@ class ProcessChemOptimizer:
                 ):
                     used_inter.add(chem)
 
-        # Compute raw per-objective sums from the selected route
+        # Compute raw per-objective values from the selected route
         f1_raw = sum(1.0 - encoded_rxn_dict[i]["feasibility"] for i in selected_rxns_id_list)
         f2_raw = float(len(selected_rxns_id_list))
         f3_raw = sum(self.ppg_dict.get(s, 0.0) for s in used_start)
@@ -694,7 +659,7 @@ class ProcessChemOptimizer:
         )
         f5_raw = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
 
-        # Normalize to [0, 1] for reporting (true min-max normalization)
+        # Normalize to [0, 1] for reporting (min-max normalization)
         def _norm(i, raw):
             return (raw - self.ideal_point[i]) / max(
                 self.nadir_point[i] - self.ideal_point[i], 1e-8
@@ -712,13 +677,6 @@ class ProcessChemOptimizer:
         print("weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): {:.4f}".format(
             w1 * f1_total + w2 * f2_total + w3 * f3_total + w4 * f4_total + w5 * f5_total
         ))
-        used_cond = set()
-        for rxn_id in selected_rxns_id_list:
-            j_chosen = selected_cond_option.get(rxn_id, 0)
-            cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(0.5, [])])
-            if j_chosen < len(cands):
-                _, cond_set = cands[j_chosen]
-                used_cond.update(c for c in cond_set if c)
 
         # Topologically sort selected reactions (starting material → target order)
         selected_set = set(selected_rxns_id_list)
@@ -746,10 +704,10 @@ class ProcessChemOptimizer:
             reagent2 = chosen_cond[4] if len(chosen_cond) > 4 else ""
             temp     = chosen_cond[5] if len(chosen_cond) > 5 else ""
             print(f"  Step {step}/{n_steps}: {rxn_le[rxn_id]}")
-            print(f"    feasibility={feas:.4f}  solvent_penalty={solv_penalty:.2f}"
-                  f"  atom_economy={ae:.4f}  condition_option={j_chosen}")
-            print(f"      catalyst={catalyst}  solvent1={solvent1}  solvent2={solvent2}"
-                  f"  reagent1={reagent1}  reagent2={reagent2}  temp={temp}")
+            print(f"    feasibility={feas:.4f}  solvent_penalty={solv_penalty:.2f}  atom_economy={ae:.4f}"
+                  f"  condition_option={j_chosen}")
+            print(f"    catalyst={catalyst}  solvent1={solvent1}  solvent2={solvent2}  reagent1={reagent1}"
+                  f"  reagent2={reagent2}  temp={temp}")
         print("\nSelected starting materials:")
         for smi in used_start:
             print(f"  ppg={self.ppg_dict.get(smi, 0.0):.2f}  {smi}")
@@ -757,7 +715,7 @@ class ProcessChemOptimizer:
 
 def convert_network_json(data):
     """
-    Convert network.json format to networkx node-link format expected by preprocess_graph.
+    Convert network.json format to networkx node-link format expected by preprocess_graph_and_evaluate.
 
     network.json uses:
       - data['dataGraph']['nodes'] and data['dataGraph']['edges']
@@ -786,19 +744,19 @@ if __name__ == "__main__":
         graph = convert_network_json(json.load(f))
 
     opt = ProcessChemOptimizer()
-    opt.load_green_score(os.path.join("extended_solvent_list.csv"))     # must come before predict_conditions
-    opt.load()                                                          # load condition recommender
-    opt.preprocess_graph(target, graph)
-    opt.predict_conditions()                                            # derive F4 solvent penalties
-    opt.calculate_atom_economy()                                        # derive F5 AE penalties (no model needed)
+    opt.load_green_score(os.path.join("extended_solvent_list.csv"))
+    opt.load()                                          # load condition recommender
+    opt.preprocess_graph_and_evaluate(target, graph)
+    opt.predict_conditions_and_penalize()               # derive F4 solvent penalties
+    opt.calculate_atom_economy()                        # derive F5 AE penalties
 
     # Compute ideal and nadir reference points (10 MILP solves, one-time cost).
-    # These are reused across all subsequent optimize_on_graph calls, enabling
-    # true min-max normalization: f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i).
+    # These are reused across all subsequent optimize_on_graph calls, enabling min-max normalization:
+    # f̂_i = (f_i − ideal_i) / (nadir_i − ideal_i).
     opt.compute_ideal_point()
     opt.compute_nadir_point()
 
-    # Sweep over weight combinations — preprocessing and reference points run only once above
+    # Sweep over weight combinations
     weight_configs = [
         [0.2, 0.2, 0.2, 0.2, 0.2],
         [0.6, 0.1, 0.1, 0.1, 0.1],
