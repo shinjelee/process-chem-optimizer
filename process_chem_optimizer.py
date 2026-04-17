@@ -2,7 +2,7 @@
 Multi-objective optimizer combining:
   F1 — maximize reaction feasibility:       minimize Σ_i∈real  Σ_j (1−feasibility[i][j])    * opti[i][j]
   F2 — minimize reaction step count:        minimize Σ_i∈real  1                            * rb[i]
-  F3 — minimize starting material cost:     minimize Σ_s∈start ppg[s]                       * rb[dummy(s)]
+  F3 — minimize starting material cost:     minimize Σ_s∈start cost_mol[s]                   * rb[dummy(s)]
   F4 — minimize solvent greenness penalty:  minimize Σ_i∈real  Σ_j penalty[i][j]            * opti[i][j]
   F5 — maximize atom economy (AE):          minimize Σ_i∈real  (1−AE[i])                    * rb[i]
 
@@ -29,7 +29,7 @@ green chemistry metric.
 Combined objective (scalarized):
   minimize  Σ_i∈real  Σ_j  [ w1·(1−feasibility[i][j]) + w4·penalty[i][j] ] * opti[i][j]
           + Σ_i∈real  [ w2 + w5·(1−AE[i]) ] * rb[i]
-          + Σ_s∈start  w3·ppg[s] * rb[dummy(s)]
+          + Σ_s∈start  w3·cost_mol[s] * rb[dummy(s)]
   Tune w1/w2/w3/w4/w5 to balance the five terms.
 
 Note on scaling:
@@ -85,7 +85,7 @@ class ProcessChemOptimizer:
         self.rxn_dict = None                # reactions dictionary
         self.target_list = None             # target list
         self.start_set = None               # starting materials set
-        self.ppg_dict = None                # purchase price per gram for starting materials
+        self.cost_mol_dict = None           # purchase cost per mole ($/mol) for starting materials
         self.green_score_dict = {}          # solvent SMILES → greenness score {-1, 0, 1}
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1]
         self.rxn_condition_candidates = {}  # reaction SMILES → [(penalty, cond_set, feasibility), ...] all candidates
@@ -126,7 +126,7 @@ class ProcessChemOptimizer:
         self.graph = nx.node_link_data(nx_graph)
         self.rxn_dict = {}
         self.start_set = set()
-        self.ppg_dict = {}
+        self.cost_mol_dict = {}
 
         for node in tqdm(self.graph["nodes"], desc="preprocessing graph"):
             if node["type"] == "reaction":
@@ -149,7 +149,9 @@ class ProcessChemOptimizer:
                 mol = Chem.MolFromSmiles(node["id"])
                 canon_id = Chem.MolToSmiles(mol, True) if mol else node["id"]
                 self.start_set.add(canon_id)
-                self.ppg_dict[canon_id] = node.get("ppg", 0.0) or 0.0
+                ppg = node.get("ppg", 0.0) or 0.0
+                mw = molecular_weight_cached(canon_id)
+                self.cost_mol_dict[canon_id] = ppg * mw if mw else 0.0
 
         self.target_list = target
 
@@ -369,15 +371,15 @@ class ProcessChemOptimizer:
                         else:
                             chem_dict_inter[c] = [[], [key]]
 
-        # Create dummy reactions (one per starting material) and record ppg cost.
+        # Create dummy reactions (one per starting material) and record cost.
         # rb[dummy_id] = 1 iff the starting material is consumed in the selected pathway.
         dummy_edg_start = len(encoded_rxn_dict)
         _id = dummy_edg_start
-        start_cost = {}   # dummy_id → ppg of its starting material
+        start_cost = {}   # dummy_id → $/mol cost of its starting material
         for key in chem_dict_start.keys():
             encoded_rxn_dict[_id] = {key: 1, "feasibility": 1.0}
             chem_dict_start[key][0].append(_id)
-            start_cost[_id] = self.ppg_dict.get(key, 0.0)
+            start_cost[_id] = self.cost_mol_dict.get(key, 0.0)
             _id += 1
         real_edg  = range(dummy_edg_start)       # real synthesis steps
         dummy_edg = range(dummy_edg_start, _id)  # starting-material supply steps
@@ -692,7 +694,7 @@ class ProcessChemOptimizer:
             for i in selected_rxns_id_list
         )
         f2_raw = float(len(selected_rxns_id_list))
-        f3_raw = sum(self.ppg_dict.get(s, 0.0) for s in used_start)
+        f3_raw = sum(self.cost_mol_dict.get(s, 0.0) for s in used_start)
         f4_raw = sum(
             solv_penalty_lookup[i].get(selected_cond_option.get(i, 0), 0.5)
             for i in selected_rxns_id_list
@@ -711,7 +713,7 @@ class ProcessChemOptimizer:
         f5_total = _norm(5, f5_raw)
         print("F1 (normalized feasibility penalties):  {:.4f}".format(f1_total))
         print("F2 (normalized step count):             {:.4f}".format(f2_total))
-        print("F3 (normalized total ppg):              {:.4f}".format(f3_total))
+        print("F3 (normalized total SM cost):   {:.4f}".format(f3_total))
         print("F4 (normalized solvent penalties):      {:.4f}".format(f4_total))
         print("F5 (normalized AE penalties):           {:.4f}".format(f5_total))
         print("weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): {:.4f}".format(
@@ -755,7 +757,7 @@ class ProcessChemOptimizer:
             print(f"temp: {temp}")
         print("\nSelected starting materials:")
         for smi in used_start:
-            print(f"${self.ppg_dict.get(smi, 0.0):.2f}/g  {smi}")
+            print(f"${self.cost_mol_dict.get(smi, 0.0):.2f}/mol  {smi}")
 
 
 def convert_network_json(data):
@@ -785,7 +787,7 @@ if __name__ == "__main__":
 
     target = "Cn1c(Cn2ccc(C(F)(F)F)c(Oc3cc(Cl)cc(C#N)c3)c2=O)n[nH]c1=O"             # doravirine
     # target = "O=C(Nc1ccc(OC(F)(F)Cl)cc1)c1cnc(N2CC[C@@H](O)C2)c(-c2ccn[nH]2)c1"     # asciminib
-    # target = "C[C@@H](Nc1nc(N[C@H](C)C(F)(F)F)nc(-c2cccc(Cl)n2)n1)C(F)(F)F"         # vorasidenib
+    # target = "O=c1[nH]c2ccccc2n1CCN1CCN(c2cccc(C(F)(F)F)c2)CC1"                     # filbanserin
 
     with open(os.path.join("network_doravirine.json"), "r") as f:
         graph = convert_network_json(json.load(f))
