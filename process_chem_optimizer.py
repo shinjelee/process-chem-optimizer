@@ -2,7 +2,7 @@
 Multi-objective optimizer combining:
   F1 — maximize reaction feasibility:       minimize Σ_i∈real  Σ_j (1−feasibility[i][j])    * opti[i][j]
   F2 — minimize reaction step count:        minimize Σ_i∈real  1                            * rb[i]
-  F3 — minimize starting material cost:     minimize Σ_s∈start cost_mol[s]                   * rb[dummy(s)]
+  F3 — minimize starting material cost:     minimize Σ_s∈start cost_mol[s]                  * rb[dummy(s)]
   F4 — minimize solvent greenness penalty:  minimize Σ_i∈real  Σ_j penalty[i][j]            * opti[i][j]
   F5 — maximize atom economy (AE):          minimize Σ_i∈real  (1−AE[i])                    * rb[i]
 
@@ -15,9 +15,9 @@ hazard, 0 neutral, +1 safe}) and converted to a penalty so that minimizing the p
 
     score  →  penalty
        -   →    0.0   (no solvent)
-      +1   →    1.0   (safe)
-       0   →    2.0   (neutral)
-      −1   →    3.0   (hazardous)
+      +1   →    0.0   (safe)
+       0   →    1.0   (neutral)
+      −1   →    2.0   (hazardous)
 
 For F5, atom economy (AE) is calculated purely from the reaction SMILES:
     AE(i) = MW(product) / Σ MW(reactants)   ∈ [0, 1]
@@ -46,35 +46,10 @@ from pulp import LpVariable, LpProblem, LpMinimize, lpSum, value as lp_value
 from rdkit import Chem
 from tqdm import tqdm
 import askcos.global_config as gc
-from askcos.global_config import templatefree, fastfilter
-from askcos.retrosynthetic.mcts.utils import prune
+from askcos.global_config import templatefree
+from askcos.retrosynthetic.mcts.utils import prune, NODE_LINK_ATTRS
 from askcos.utilities.contexts import clean_contexts
 from askcos.utilities.descriptors import molecular_weight_cached
-
-# Prohibited / highly hazardous solvents — hard-override penalty = 1.0
-# Sources:
-#   ICH Q3C Class 1 (genotoxic / environmental concern)
-#   ACS Highly Hazardous (acute toxicity / flammability / carcinogenicity)
-# Canonical SMILES are computed at import time via RDKit for reliable comparison.
-# Add new entries to _PROHIBITED_SOLVENTS_RAW as needed.
-_PROHIBITED_SOLVENTS_RAW = {
-    "c1ccccc1",                 # benzene (ICH, ACS)
-    "ClC(Cl)(Cl)Cl",            # carbon tetrachloride (ICH, ACS)
-    "ClCCCl",                   # 1,2-dichloroethane (ICH, ACS)
-    "C=C(Cl)Cl",                # 1,1-dichloroethene (ICH)
-    "CC(Cl)(Cl)Cl",             # 1,1,1-trichloroethane (ICH)
-    "S=C=S",                    # carbon disulfide (ACS)
-    "CCOCC",                    # diethyl ether (ACS)
-    "ClCCl",                    # dichloromethane (ACS)
-    "CN(C)P(=O)(N(C)C)N(C)C",   # HMPA (ACS)
-    "C[N+](=O)[O-]",            # nitromethane (ACS)
-    "CN(C)P(=O)(F)N(C)C",       # dimefox
-}
-PROHIBITED_SOLVENTS = {
-    Chem.MolToSmiles(Chem.MolFromSmiles(s), isomericSmiles=True)
-    for s in _PROHIBITED_SOLVENTS_RAW
-    if Chem.MolFromSmiles(s) is not None
-}
 
 
 class ProcessChemOptimizer:
@@ -118,7 +93,7 @@ class ProcessChemOptimizer:
             target (str): target molecule SMILES
             graph (dict): tree builder reaction network in node-link format
         """
-        nx_graph = nx.node_link_graph(graph)
+        nx_graph = nx.node_link_graph(graph, directed=True, multigraph=False, attrs=NODE_LINK_ATTRS)
         mol = Chem.MolFromSmiles(target)
         canonical_target = Chem.MolToSmiles(mol) if mol else target
         nx_graph = prune(nx_graph, root=canonical_target)
@@ -128,7 +103,7 @@ class ProcessChemOptimizer:
         self.start_set = set()
         self.cost_mol_dict = {}
 
-        for node in tqdm(self.graph["nodes"], desc="preprocessing graph"):
+        for node in tqdm(self.graph["nodes"], desc="preprocessing pruned graph"):
             if node["type"] == "reaction":
                 rxn = node["id"]
                 if rxn not in self.rxn_dict:
@@ -142,7 +117,7 @@ class ProcessChemOptimizer:
                 mol = Chem.MolFromSmiles(prd)
                 canon_prd = Chem.MolToSmiles(mol, True) if mol else prd
                 self.rxn_dict[rxn][canon_prd] = 1
-                # feasibility evaluated per condition in predict_conditions_and_penalize()
+                # feasibility evaluated per condition in predict_and_evaluate_conditions()
                 self.rxn_dict[rxn]["feasibility"] = 0.0
 
             elif node["type"] == "chemical" and node["terminal"]:
@@ -188,49 +163,32 @@ class ProcessChemOptimizer:
         print(f"Loaded {len(self.green_score_dict)} greenness scores "
               f"from '{csv_path}' ({skipped} rows skipped).")
 
-    @staticmethod
-    def _is_prohibited(smi):
-        """Return True if smi is a prohibited or highly hazardous solvent."""
-        if not smi:
-            return False
-        mol = Chem.MolFromSmiles(smi)
-        canonical = Chem.MolToSmiles(mol, isomericSmiles=True) if mol else smi
-        return canonical in PROHIBITED_SOLVENTS
-
     def _solvent_score(self, smi):
-        """Return penalty score for a solvent SMILES on a 0–3 scale.
+        """Return penalty score for a solvent SMILES on a 0–2 scale.
 
-        0 = no solvent (best), 1 = safe, 2 = neutral (default), 3 = hazardous (worst).
+        0 = safe, solvent-not-predicted (best), 1 = problematic, 2 = hazardous (worst)
+
         Maps the raw CSV scores {+1, 0, -1} to the new scale.
         """
         if not smi:
-            return 0  # no solvent used — best case
+            return 0.0  # no solvent predicted
         mol = Chem.MolFromSmiles(smi)
         canonical = Chem.MolToSmiles(mol, isomericSmiles=True) if mol else smi
         raw = self.green_score_dict.get(canonical, 0)  # default neutral
-        return {1: 1, 0: 2, -1: 3}[raw]
+        return {1: 0.0, 0: 1.0, -1: 2.0}[raw]
 
     def predict_and_evaluate_conditions(self):
         """
         For each reaction in rxn_dict, query the top-10 recommended condition sets, evaluate each set, and score each
-        by the greenness of the solvent system (indices 1 and 2 in the 6-item list [catalyst, solvent1, solvent2,
+        by the greenness of the solvent system (indices 1 and 2 in the 6-item list [catalyst1, solvent1, solvent2,
         reagent1, reagent2, temperature]).
 
-        Solvents are treated as a co-solvent system. Each slot may carry multiple components in dot notation (e.g.
-        "CC#N.O"). Each component is scored individually (0–3 scale) and the worst (max) score within each slot is used:
+            penalty = s_1 + s_2
 
-            penalty = (max_i s_{1,i} + max_j s_{2,j}) / 6
-
-        Individual solvent score mapping:
-            0  no solvent (best)
-            1  safe
-            2  neutral (default for unknown)
-            3  hazardous (worst)
-
-        Combined penalty range: 0.0 (no solvents) → 1.0 (both hazardous).
+        Combined penalty range: 0.0 (both best) → 4.0 (both hazardous)
         """
         if self.condition_recommender is None:
-            self.load()
+               self.load()
         if self.evaluator is None:
             from askcos.synthetic.evaluation.evaluator import Evaluator
             self.evaluator = Evaluator()
@@ -245,7 +203,7 @@ class ProcessChemOptimizer:
                     rxn, n=10, return_separate=True
                 )
             except Exception as e:
-                print(f"  [predict_conditions_and_penalize] warning: {e} — defaulting to neutral for {rxn[:60]}")
+                print(f"  [predict_and_evaluate_conditions] warning: {e} — defaulting to neutral for {rxn[:60]}")
                 uncleaned_contexts = []
 
             # Evaluate feasibility for each condition set using WLN
@@ -260,26 +218,19 @@ class ProcessChemOptimizer:
             else:
                 feasibility_scores = []
 
-            # Score each candidate: split dot-notation per slot, take worst component, combine: (max_s1 + max_s2) / 6
-            # Hard override: any prohibited/highly hazardous solvent forces penalty = 1.0
+            # Score each candidate: score each solvent slot as a unit, combine: s1 + s2
             candidates = []  # list of (penalty, condition_set, feasibility)
             for idx, cond_set in enumerate((uncleaned_contexts or [])[:10]):
                 s1_smi = cond_set[1] if len(cond_set) > 1 else ""
                 s2_smi = cond_set[2] if len(cond_set) > 2 else ""
-                s1_parts = [c for c in s1_smi.split(".") if c] or [""]
-                s2_parts = [c for c in s2_smi.split(".") if c] or [""]
-                if any(self._is_prohibited(c) for c in s1_parts) or \
-                        any(self._is_prohibited(c) for c in s2_parts):
-                    penalty = 1.0
-                else:
-                    s1_worst = max(self._solvent_score(c) for c in s1_parts)
-                    s2_worst = max(self._solvent_score(c) for c in s2_parts)
-                    penalty = (s1_worst + s2_worst) / 6
+                s1_worst = self._solvent_score(s1_smi)
+                s2_worst = self._solvent_score(s2_smi)
+                penalty = s1_worst + s2_worst
                 feasibility = feasibility_scores[idx] if idx < len(feasibility_scores) else 0.0
                 candidates.append((penalty, cond_set, feasibility))
 
             # Store all candidates as (penalty, cond_set, feasibility) in model-rank order
-            self.rxn_condition_candidates[rxn] = candidates if candidates else [(2 / 3, [], 0.0)]
+            self.rxn_condition_candidates[rxn] = candidates if candidates else [(2.0, [], 0.0)]
 
     def calculate_atom_economy(self):
         """
@@ -385,7 +336,7 @@ class ProcessChemOptimizer:
         dummy_edg = range(dummy_edg_start, _id)  # starting-material supply steps
 
         # Build condition lookup from ALL candidate condition sets per reaction
-        # (populated by predict_and_evaluate_conditions; each entry is a list of up to 10
+        # populated by predict_and_evaluate_conditions; each entry is a list of up to 10
         # (penalty, cond_set, feasibility) tuples — the LP will choose one per reaction
         cond_le = {}      # int → condition chemical SMILES
         cond_le_rev = {}  # condition chemical SMILES → int
@@ -427,8 +378,8 @@ class ProcessChemOptimizer:
         # solv_penalty_lookup[i][j] = solvent penalty for reaction i, condition option j
         solv_penalty_lookup = {
             i: {
-                j: self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [], 0.0)])[j][0]
-                for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [], 0.0)])))
+                j: self.rxn_condition_candidates.get(rxn_le[i], [(2.0, [], 0.0)])[j][0]
+                for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(2.0, [], 0.0)])))
             }
             for i in real_edg
         }
@@ -436,8 +387,8 @@ class ProcessChemOptimizer:
         # feasibility_lookup[i][j] = WLN feasibility for reaction i evaluated with condition option j
         feasibility_lookup = {
             i: {
-                j: self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [], 0.0)])[j][2]
-                for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(0.5, [], 0.0)])))
+                j: self.rxn_condition_candidates.get(rxn_le[i], [(2.0, [], 0.0)])[j][2]
+                for j in range(len(self.rxn_condition_candidates.get(rxn_le[i], [(2.0, [], 0.0)])))
             }
             for i in real_edg
         }
@@ -696,7 +647,7 @@ class ProcessChemOptimizer:
         f2_raw = float(len(selected_rxns_id_list))
         f3_raw = sum(self.cost_mol_dict.get(s, 0.0) for s in used_start)
         f4_raw = sum(
-            solv_penalty_lookup[i].get(selected_cond_option.get(i, 0), 0.5)
+            solv_penalty_lookup[i].get(selected_cond_option.get(i, 0), 2.0)
             for i in selected_rxns_id_list
         )
         f5_raw = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
@@ -713,7 +664,7 @@ class ProcessChemOptimizer:
         f5_total = _norm(5, f5_raw)
         print("F1 (normalized feasibility penalties):  {:.4f}".format(f1_total))
         print("F2 (normalized step count):             {:.4f}".format(f2_total))
-        print("F3 (normalized total SM cost):   {:.4f}".format(f3_total))
+        print("F3 (normalized total SM cost):          {:.4f}".format(f3_total))
         print("F4 (normalized solvent penalties):      {:.4f}".format(f4_total))
         print("F5 (normalized AE penalties):           {:.4f}".format(f5_total))
         print("weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): {:.4f}".format(
@@ -735,7 +686,7 @@ class ProcessChemOptimizer:
         print(f"\nSelected route ({n_steps} step{'s' if n_steps != 1 else ''}):")
         for step, rxn_id in enumerate(sorted_rxns, 1):
             j_chosen = selected_cond_option.get(rxn_id, 0)
-            cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(0.5, [], 0.0)])
+            cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(2.0, [], 0.0)])
             solv_penalty, chosen_cond, feas = cands[j_chosen] if j_chosen < len(cands) else (0.5, [], 0.0)
             ae = 1.0 - self.rxn_ae_penalty.get(rxn_le[rxn_id], 0.5)
             catalyst = chosen_cond[0] if len(chosen_cond) > 0 else ""
@@ -785,17 +736,15 @@ def convert_network_json(data):
 if __name__ == "__main__":
     import json
 
-    target = "Cn1c(Cn2ccc(C(F)(F)F)c(Oc3cc(Cl)cc(C#N)c3)c2=O)n[nH]c1=O"             # doravirine
-    # target = "O=C(Nc1ccc(OC(F)(F)Cl)cc1)c1cnc(N2CC[C@@H](O)C2)c(-c2ccn[nH]2)c1"     # asciminib
-    # target = "O=c1[nH]c2ccccc2n1CCN1CCN(c2cccc(C(F)(F)F)c2)CC1"                     # filbanserin
-
     with open(os.path.join("network_doravirine.json"), "r") as f:
-        graph = convert_network_json(json.load(f))
+        network_data = json.load(f)
+
+    target = network_data["dispGraph"]["nodes"][0]["smiles"]
 
     opt = ProcessChemOptimizer()
     opt.load_green_score(os.path.join("extended_solvent_list.csv"))
     opt.load()
-    opt.preprocess_graph(target, graph)
+    opt.preprocess_graph(target, network_data["dataGraph"])
     opt.predict_and_evaluate_conditions()
     opt.calculate_atom_economy()
 
