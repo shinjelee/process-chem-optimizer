@@ -50,6 +50,7 @@ from askcos.global_config import templatefree
 from askcos.retrosynthetic.mcts.utils import prune, NODE_LINK_ATTRS
 from askcos.utilities.contexts import clean_contexts
 from askcos.utilities.descriptors import molecular_weight_cached
+_OUTLIER_SOLVENT_SMILES: frozenset = frozenset({"CN(C)C=O.CN(C)P(=O)(F)N(C)C"})
 
 
 class ProcessChemOptimizer:
@@ -60,6 +61,7 @@ class ProcessChemOptimizer:
         self.rxn_dict = None                # reactions dictionary
         self.target_list = None             # target list
         self.start_set = None               # starting materials set
+        self.ppg_dict = None                # purchase price per gram ($/g) for starting materials
         self.cost_mol_dict = None           # purchase cost per mole ($/mol) for starting materials
         self.green_score_dict = {}          # solvent SMILES → greenness score {-1, 0, 1}
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1]
@@ -101,6 +103,7 @@ class ProcessChemOptimizer:
         self.graph = nx.node_link_data(nx_graph)
         self.rxn_dict = {}
         self.start_set = set()
+        self.ppg_dict = {}
         self.cost_mol_dict = {}
 
         for node in tqdm(self.graph["nodes"], desc="preprocessing pruned graph"):
@@ -127,6 +130,7 @@ class ProcessChemOptimizer:
                 ppg = node.get("ppg", 0.0) or 0.0
                 mw = molecular_weight_cached(canon_id)
                 self.cost_mol_dict[canon_id] = ppg * mw if mw else 0.0
+                self.ppg_dict[canon_id] = ppg
 
         self.target_list = target
 
@@ -223,10 +227,13 @@ class ProcessChemOptimizer:
             for idx, cond_set in enumerate((uncleaned_contexts or [])[:10]):
                 s1_smi = cond_set[1] if len(cond_set) > 1 else ""
                 s2_smi = cond_set[2] if len(cond_set) > 2 else ""
+                if s1_smi in _OUTLIER_SOLVENT_SMILES or s2_smi in _OUTLIER_SOLVENT_SMILES:
+                    feasibility = 0.0
+                else:
+                    feasibility = feasibility_scores[idx] if idx < len(feasibility_scores) else 0.0
                 s1_worst = self._solvent_score(s1_smi)
                 s2_worst = self._solvent_score(s2_smi)
                 penalty = s1_worst + s2_worst
-                feasibility = feasibility_scores[idx] if idx < len(feasibility_scores) else 0.0
                 candidates.append((penalty, cond_set, feasibility))
 
             # Store all candidates as (penalty, cond_set, feasibility) in model-rank order
@@ -687,7 +694,7 @@ class ProcessChemOptimizer:
         for step, rxn_id in enumerate(sorted_rxns, 1):
             j_chosen = selected_cond_option.get(rxn_id, 0)
             cands = self.rxn_condition_candidates.get(rxn_le[rxn_id], [(2.0, [], 0.0)])
-            solv_penalty, chosen_cond, feas = cands[j_chosen] if j_chosen < len(cands) else (0.5, [], 0.0)
+            solv_penalty, chosen_cond, feas = cands[j_chosen] if j_chosen < len(cands) else (2.0, [], 0.0)
             ae = 1.0 - self.rxn_ae_penalty.get(rxn_le[rxn_id], 0.5)
             catalyst = chosen_cond[0] if len(chosen_cond) > 0 else ""
             solvent1 = chosen_cond[1] if len(chosen_cond) > 1 else ""
@@ -697,9 +704,9 @@ class ProcessChemOptimizer:
             temp     = chosen_cond[5] if len(chosen_cond) > 5 else ""
             print(f"\nStep {step}/{n_steps}: {rxn_le[rxn_id]}")
             print(f"feasibility: {feas:.4f}")
-            print(f"solvent_penalty: {solv_penalty:.2f}")
-            print(f"atom_economy: {ae:.4f}")
-            print(f"condition_option: {j_chosen}")
+            print(f"solvent penalty: {solv_penalty:.1f}")
+            print(f"atom economy: {ae:.4f}")
+            print(f"condition option: {j_chosen}")
             print(f"catalyst: {catalyst}")
             print(f"solvent1: {solvent1}")
             print(f"solvent2: {solvent2}")
@@ -708,29 +715,7 @@ class ProcessChemOptimizer:
             print(f"temp: {temp}")
         print("\nSelected starting materials:")
         for smi in used_start:
-            print(f"${self.cost_mol_dict.get(smi, 0.0):.2f}/mol  {smi}")
-
-
-def convert_network_json(data):
-    """
-    Convert network.json format to networkx node-link format expected by preprocess_graph.
-
-    network.json uses:
-      - data['dataGraph']['nodes'] and data['dataGraph']['edges']
-      - edges have 'from'/'to' instead of 'source'/'target'
-    """
-    dg = data["dataGraph"]
-    nodes = [dict(node) for node in dg["nodes"]]
-
-    links = [{"source": e["from"], "target": e["to"]} for e in dg["edges"]]
-
-    return {
-        "directed": True,
-        "multigraph": False,
-        "graph": {},
-        "nodes": nodes,
-        "links": links,
-    }
+            print(f"${self.ppg_dict.get(smi, 0.0):.0f}/g  {smi}")
 
 
 if __name__ == "__main__":

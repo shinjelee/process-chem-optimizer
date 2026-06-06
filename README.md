@@ -10,7 +10,7 @@ Flow network, linear scalarization, binary integer programming
 2. Download the generated network json file.
    * My Results - View in IPP - Save Results - My PC
 3. Modify target molecule and weight settings in `run_process_chem_optimizer.py`
-   * Specify the target molecule SMILES.
-   * Specify the downloaded json file directory.
+   * Specify the downloaded json file directory
+   * Specify output txt file directory
    * (Optional) Modify weight combinations for five objectives
 4. Run `run_process_chem_optimizer.py`
