@@ -9,7 +9,8 @@ with open(os.path.join("network_doravirine.json"), "r") as f:
 ########## Specify result output txt file directory
 result_dir = "results_doravirine.txt"
 
-########## (Optional) Modify/add weight combinations for five objectives
+########## (Optional) Modify/add weight combinations for five objectives (F1-F5)
+########## F1: Feasibility; F2: Step count; F3: Starting Material Cost; F4: Solvent grennness; F5: Atom economy
 weight_configs = [
     [0.200, 0.200, 0.200, 0.200, 0.200],
     [0.900, 0.025, 0.025, 0.025, 0.025],
