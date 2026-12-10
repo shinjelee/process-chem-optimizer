@@ -45,21 +45,22 @@ curl -L -o askcos/data/models/context/NeuralNet_Cont_Model/weights.h5 \
    - *My Results → View in IPP → Save Results → My PC*
 3. Edit `run_process_chem_optimizer.py`:
    - Specify the downloaded JSON file path
-   - Specify the output `.txt` file path. The script overwrites this file, so use a new name if
-     you don't want to replace one of the example results.
+   - Specify the output `.txt` file path
    - (Optional) Adjust weight combinations for the five objectives
 4. Run `run_process_chem_optimizer.py`.
 
 ## Example data
 
-The repository includes the reaction networks and optimizer results from the paper:
+The `examples/` folder contains the reaction networks and optimizer results from the paper.
+`run_process_chem_optimizer.py` runs on `examples/network_doravirine.json` by default and writes
+`results_doravirine.txt` to the top folder, so you can compare it with `examples/results_doravirine.txt`.
 
-| Target       | Network                     | Results                    |
-|--------------|-----------------------------|----------------------------|
-| Doravirine   | `network_doravirine.json`   | `results_doravirine.txt`   |
-| Flibanserin  | `network_flibanserin.json`  | `results_flibanserin.txt`  |
-| Pexidartinib | `network_pexidartinib.json` | `results_pexidartinib.txt` |
-| Nirmatrelvir | `network_nirmatrelvir.json` | `results_nirmatrelvir.txt` |
+| Target       | Network                              | Results                             |
+|--------------|--------------------------------------|-------------------------------------|
+| Doravirine   | `examples/network_doravirine.json`   | `examples/results_doravirine.txt`   |
+| Flibanserin  | `examples/network_flibanserin.json`  | `examples/results_flibanserin.txt`  |
+| Pexidartinib | `examples/network_pexidartinib.json` | `examples/results_pexidartinib.txt` |
+| Nirmatrelvir | `examples/network_nirmatrelvir.json` | `examples/results_nirmatrelvir.txt` |
 
 ## Citation
 
