@@ -54,26 +54,14 @@ curl -L -o askcos/data/models/context/NeuralNet_Cont_Model/weights.h5 \
 
 The repository includes the reaction networks and optimizer results from the paper:
 
-| Target       | Network                     | Results                    |             |
-|--------------|-----------------------------|----------------------------|-------------|
-| Doravirine   | `network_doravirine.json`   | `results_doravirine.txt`   | Main paper  |
-| Flibanserin  | `network_flibanserin.json`  | `results_flibanserin.txt`  | Main paper  |
-| Pexidartinib | `network_pexidartinib.json` | `results_pexidartinib.txt` | Main paper  |
-| Nirmatrelvir | `network_nirmatrelvir.json` | `results_nirmatrelvir.txt` | SI          |
-
-Each results file lists the selected route, conditions, and F1–F5 values for the six weight
-combinations in `run_process_chem_optimizer.py`.
-
-## Solvent greenness
-
-F4 uses `extended_solvent_list.csv`, a merge of the ACS and GSK solvent selection guides. Each
-solvent has a `Score` (+1 preferred, 0 neutral, −1 avoid, −2 highly hazardous) and a `Penalty`
-(0, 1, 2, 3). The optimizer reads `Penalty` and caps it at 2 (`MAX_SOLVENT_PENALTY` in
-`process_chem_optimizer.py`). Solvents not in the list count as neutral (penalty 1).
+| Target       | Network                     | Results                    |
+|--------------|-----------------------------|----------------------------|
+| Doravirine   | `network_doravirine.json`   | `results_doravirine.txt`   |
+| Flibanserin  | `network_flibanserin.json`  | `results_flibanserin.txt`  |
+| Pexidartinib | `network_pexidartinib.json` | `results_pexidartinib.txt` |
+| Nirmatrelvir | `network_nirmatrelvir.json` | `results_nirmatrelvir.txt` |
 
 ## Citation
-
-If you use this code, please cite:
 
 > S. Lee, S. K. Ha and K. F. Jensen, Multi-objective optimization of synthetic routes,
 > *React. Chem. Eng.*, 2026, DOI: [10.1039/d6re00255b](https://doi.org/10.1039/d6re00255b).
