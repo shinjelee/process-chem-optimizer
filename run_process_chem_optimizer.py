@@ -3,7 +3,7 @@ import json
 import sys
 
 ########## Specify downloaded json file directory (downloaded from ASKCOS) for that target molecule
-with open(os.path.join("network_doravirine.json"), "r") as f:
+with open(os.path.join("examples", "network_doravirine.json"), "r") as f:
     network_data = json.load(f)
 
 ########## Retrieve target molecule SMILES directly from the network

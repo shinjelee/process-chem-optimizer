@@ -798,14 +798,14 @@ class ProcessChemOptimizer:
 if __name__ == "__main__":
     import json
 
-    network_file = "network_doravirine.json"
+    network_file = os.path.join("examples", "network_doravirine.json")
     with open(os.path.join(network_file), "r") as f:
         network_data = json.load(f)
 
     target = network_data["dispGraph"]["nodes"][0]["smiles"]
 
     opt = ProcessChemOptimizer()
-    opt.profiler.label = network_file.replace("network_", "").replace(".json", "")
+    opt.profiler.label = os.path.basename(network_file).replace("network_", "").replace(".json", "")
     opt.load_green_score(os.path.join("extended_solvent_list.csv"))
     opt.load()
     opt.preprocess_graph(target, network_data["dataGraph"])
