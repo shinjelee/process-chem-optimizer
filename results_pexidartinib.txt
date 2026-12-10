@@ -1,0 +1,240 @@
+
+=== weights: [0.2, 0.2, 0.2, 0.2, 0.2] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.0122
+F2 (normalized step count):             0.1667
+F3 (normalized total SM cost):          0.0356
+F4 (normalized solvent penalties):      0.1111
+F5 (normalized AE penalties):           0.0705
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0792
+
+Selected route (2 steps):
+
+Step 1/2: Clc1cnc2[nH]ccc2c1.O=Cc1ccc(Cl)nc1>>Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1
+feasibility: 0.9269
+solvent penalty: 2.0
+atom economy: 0.9454
+condition option: 0
+catalyst: 
+solvent1: ClCCl
+solvent2: 
+reagent1: O=S(=O)(O)C(F)(F)F
+reagent2: CC[SiH](CC)CC
+temp: 5.670994281768799
+
+Step 2/2: Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1.NCc1ccc(C(F)(F)F)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.9994
+solvent penalty: 0.0
+atom economy: 0.9206
+condition option: 5
+catalyst: 
+solvent1: 
+solvent2: 
+reagent1: CN1CCCC1=O
+reagent2: 
+temp: 169.96646118164062
+
+Selected starting materials:
+$2/g  Clc1cnc2[nH]ccc2c1
+$1/g  O=Cc1ccc(Cl)nc1
+$35/g  NCc1ccc(C(F)(F)F)nc1
+
+=== weights: [0.9, 0.025, 0.025, 0.025, 0.025] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.0000
+F2 (normalized step count):             0.1667
+F3 (normalized total SM cost):          0.0365
+F4 (normalized solvent penalties):      0.1111
+F5 (normalized AE penalties):           0.3019
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0154
+
+Selected route (2 steps):
+
+Step 1/2: CC[SiH](CC)CC.Clc1cnc2[nH]ccc2c1.O=Cc1ccc(Br)nc1>>Clc1cnc2[nH]cc(Cc3ccc(Br)nc3)c2c1
+feasibility: 0.9912
+solvent penalty: 1.0
+atom economy: 0.7084
+condition option: 6
+catalyst: 
+solvent1: Cc1ccccc1
+solvent2: 
+reagent1: O=C([O-])[O-].[Cs+]
+reagent2: 
+temp: 92.7188949584961
+
+Step 2/2: Clc1cnc2[nH]cc(Cc3ccc(Br)nc3)c2c1.NCc1ccc(C(F)(F)F)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.9994
+solvent penalty: 1.0
+atom economy: 0.8392
+condition option: 6
+catalyst: 
+solvent1: CS(C)=O
+solvent2: 
+reagent1: Reaxys ID 11405916
+reagent2: O=C([O-])[O-].[Cs+]
+temp: 125.36478424072266
+
+Selected starting materials:
+$1/g  O=Cc1ccc(Br)nc1
+$1/g  CC[SiH](CC)CC
+$2/g  Clc1cnc2[nH]ccc2c1
+$35/g  NCc1ccc(C(F)(F)F)nc1
+
+=== weights: [0.025, 0.9, 0.025, 0.025, 0.025] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.0228
+F2 (normalized step count):             0.0000
+F3 (normalized total SM cost):          0.5066
+F4 (normalized solvent penalties):      0.0556
+F5 (normalized AE penalties):           0.0000
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0146
+
+Selected route (1 step):
+
+Step 1/1: Clc1cnc2[nH]ccc2c1.O=Cc1ccc(NCc2ccc(C(F)(F)F)nc2)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.8701
+solvent penalty: 1.0
+atom economy: 0.9631
+condition option: 1
+catalyst: 
+solvent1: CO
+solvent2: 
+reagent1: [BH3-]C#N.[Na+]
+reagent2: CC(=O)O
+temp: 35.48207092285156
+
+Selected starting materials:
+$312/g  O=Cc1ccc(NCc2ccc(C(F)(F)F)nc2)nc1
+$2/g  Clc1cnc2[nH]ccc2c1
+
+=== weights: [0.025, 0.025, 0.9, 0.025, 0.025] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.0897
+F2 (normalized step count):             0.3333
+F3 (normalized total SM cost):          0.0042
+F4 (normalized solvent penalties):      0.2222
+F5 (normalized AE penalties):           0.0924
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0222
+
+Selected route (3 steps):
+
+Step 1/3: Clc1cnc2[nH]ccc2c1.O=Cc1ccc(Cl)nc1>>Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1
+feasibility: 0.9269
+solvent penalty: 2.0
+atom economy: 0.9454
+condition option: 0
+catalyst: 
+solvent1: ClCCl
+solvent2: 
+reagent1: O=S(=O)(O)C(F)(F)F
+reagent2: CC[SiH](CC)CC
+temp: 5.670994281768799
+
+Step 2/3: Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1.NC(=O)c1ccc(C(F)(F)F)nc1>>O=C(Nc1ccc(Cc2c[nH]c3ncc(Cl)cc23)cn1)c1ccc(C(F)(F)F)nc1
+feasibility: 0.8671
+solvent penalty: 2.0
+atom economy: 0.9230
+condition option: 8
+catalyst: O=C(C=Cc1ccccc1)C=Cc1ccccc1.[Pd]
+solvent1: C1COCCO1
+solvent2: 
+reagent1: 
+reagent2: 
+temp: 111.86626434326172
+
+Step 3/3: O=C(Nc1ccc(Cc2c[nH]c3ncc(Cl)cc23)cn1)c1ccc(C(F)(F)F)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.7212
+solvent penalty: 0.0
+atom economy: 0.9676
+condition option: 3
+catalyst: 
+solvent1: 
+solvent2: 
+reagent1: O=C(O)C(F)(F)F
+reagent2: CC[SiH](CC)CC
+temp: 28.127227783203125
+
+Selected starting materials:
+$2/g  Clc1cnc2[nH]ccc2c1
+$4/g  NC(=O)c1ccc(C(F)(F)F)nc1
+$1/g  O=Cc1ccc(Cl)nc1
+
+=== weights: [0.025, 0.025, 0.025, 0.9, 0.025] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.1828
+F2 (normalized step count):             0.1667
+F3 (normalized total SM cost):          0.0356
+F4 (normalized solvent penalties):      0.0000
+F5 (normalized AE penalties):           0.0705
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0114
+
+Selected route (2 steps):
+
+Step 1/2: Clc1cnc2[nH]ccc2c1.O=Cc1ccc(Cl)nc1>>Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1
+feasibility: 0.0224
+solvent penalty: 0.0
+atom economy: 0.9454
+condition option: 9
+catalyst: 
+solvent1: CCO
+solvent2: 
+reagent1: O=S(=O)(O)C(F)(F)F
+reagent2: 
+temp: 36.72219467163086
+
+Step 2/2: Clc1cnc2[nH]cc(Cc3ccc(Cl)nc3)c2c1.NCc1ccc(C(F)(F)F)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.9994
+solvent penalty: 0.0
+atom economy: 0.9206
+condition option: 5
+catalyst: 
+solvent1: 
+solvent2: 
+reagent1: CN1CCCC1=O
+reagent2: 
+temp: 169.96646118164062
+
+Selected starting materials:
+$2/g  Clc1cnc2[nH]ccc2c1
+$1/g  O=Cc1ccc(Cl)nc1
+$35/g  NCc1ccc(C(F)(F)F)nc1
+
+=== weights: [0.025, 0.025, 0.025, 0.025, 0.9] ===
+
+Performing process chemical synthesis planning...
+Optimization problem set up. Solving...
+F1 (normalized feasibility penalties):  0.0228
+F2 (normalized step count):             0.0000
+F3 (normalized total SM cost):          0.5066
+F4 (normalized solvent penalties):      0.0556
+F5 (normalized AE penalties):           0.0000
+weighted objective (w1*F1+w2*F2+w3*F3+w4*F4+w5*F5): 0.0146
+
+Selected route (1 step):
+
+Step 1/1: Clc1cnc2[nH]ccc2c1.O=Cc1ccc(NCc2ccc(C(F)(F)F)nc2)nc1>>FC(F)(F)c1ccc(CNc2ccc(Cc3c[nH]c4ncc(Cl)cc34)cn2)cn1
+feasibility: 0.8701
+solvent penalty: 1.0
+atom economy: 0.9631
+condition option: 1
+catalyst: 
+solvent1: CO
+solvent2: 
+reagent1: [BH3-]C#N.[Na+]
+reagent2: CC(=O)O
+temp: 35.48207092285156
+
+Selected starting materials:
+$312/g  O=Cc1ccc(NCc2ccc(C(F)(F)F)nc2)nc1
+$2/g  Clc1cnc2[nH]ccc2c1
+Figure saved to 'optimization_results_five.png'

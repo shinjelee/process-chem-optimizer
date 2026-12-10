@@ -10,14 +10,18 @@ For F1, the top-10 condition sets are obtained from the neural-network context r
 condition set is passed to the template-free WLN evaluator to obtain a per-condition feasibility score feasibility[
 i][j].  The LP jointly selects both the path and the condition set via opti[i][j].
 
-For F4, the same top-10 condition sets are scored for solvent greenness using extended_solvent_list.csv (score ∈ {−1
-hazard, 0 neutral, +1 safe}) and converted to a penalty so that minimizing the penalty favors greener solvents:
+For F4, the same top-10 condition sets are scored for solvent greenness using the Penalty column of
+extended_solvent_list.csv, so that minimizing the penalty favors greener solvents. Penalty from the ACS/GSK greenness
+Score:
 
     score  →  penalty
-       -   →    0.0   (no solvent)
-      +1   →    0.0   (safe)
-       0   →    1.0   (neutral)
-      −1   →    2.0   (hazardous)
+       -   →    0.0   (no solvent predicted)
+      +1   →    0.0   (preferred)
+       0   →    1.0   (neutral; also used for solvents not in the list)
+      −1   →    2.0   (avoid)
+      −2   →    2.0   (highly hazardous; CSV Penalty 3 is capped at 2, see MAX_SOLVENT_PENALTY)
+
+This version uses three solvent categories (0, 1, 2), so the CSV's fourth category (Penalty 3) is merged into 2.
 
 For F5, atom economy (AE) is calculated purely from the reaction SMILES:
     AE(i) = MW(product) / Σ MW(reactants)   ∈ [0, 1]
@@ -50,10 +54,19 @@ from askcos.global_config import templatefree
 from askcos.retrosynthetic.mcts.utils import prune, NODE_LINK_ATTRS
 from askcos.utilities.contexts import clean_contexts
 from askcos.utilities.descriptors import molecular_weight_cached
+from runtime_profiler import RuntimeProfiler
+
+# Set to e.g. pulp.PULP_CBC_CMD(msg=False) to silence CBC's per-solve log when
+# benchmarking; None keeps PuLP's default solver and default verbosity.
+SOLVER = None
+
 _OUTLIER_SOLVENT_SMILES: frozenset = frozenset({"CN(C)C=O.CN(C)P(=O)(F)N(C)C"})
 
 
 class ProcessChemOptimizer:
+    # v1 uses three solvent categories (penalty 0, 1, 2); CSV Penalty 3 is merged into 2.
+    MAX_SOLVENT_PENALTY = 2.0
+
     def __init__(self, condition_recommender=None):
         """Initialize"""
         self.condition_recommender = condition_recommender
@@ -63,29 +76,32 @@ class ProcessChemOptimizer:
         self.start_set = None               # starting materials set
         self.ppg_dict = None                # purchase price per gram ($/g) for starting materials
         self.cost_mol_dict = None           # purchase cost per mole ($/mol) for starting materials
-        self.green_score_dict = {}          # solvent SMILES → greenness score {-1, 0, 1}
+        self.solvent_penalty_dict = {}      # solvent SMILES → F4 penalty (Penalty column of the solvent CSV)
         self.rxn_ae_penalty = {}            # reaction SMILES → F5 atom economy penalty in [0, 1]
         self.rxn_condition_candidates = {}  # reaction SMILES → [(penalty, cond_set, feasibility), ...] all candidates
         self.evaluator = None
         self.ideal_point = None             # {1: float, ..., 5: float} — set by compute_ideal_point()
         self.nadir_point = None             # {1: float, ..., 5: float} — set by compute_nadir_point()
+        self.profiler = RuntimeProfiler()   # end-to-end wall/CPU accounting
 
     def load(self):
         """
         Load the neural-network context recommender model and WNL evaluator.
         """
         if self.condition_recommender is None:
-            from askcos.synthetic.context.neuralnetwork import NeuralNetContextRecommender
-            self.condition_recommender = NeuralNetContextRecommender()
-            self.condition_recommender.load_nn_model(
-                model_path=gc.NEURALNET_CONTEXT_REC["model_path"],
-                info_path=gc.NEURALNET_CONTEXT_REC["info_path"],
-                weights_path=gc.NEURALNET_CONTEXT_REC["weights_path"],
-            )
+            with self.profiler.stage("model_load_context_recommender"):
+                from askcos.synthetic.context.neuralnetwork import NeuralNetContextRecommender
+                self.condition_recommender = NeuralNetContextRecommender()
+                self.condition_recommender.load_nn_model(
+                    model_path=gc.NEURALNET_CONTEXT_REC["model_path"],
+                    info_path=gc.NEURALNET_CONTEXT_REC["info_path"],
+                    weights_path=gc.NEURALNET_CONTEXT_REC["weights_path"],
+                )
 
         if self.evaluator is None:
-            from askcos.synthetic.evaluation.evaluator import Evaluator
-            self.evaluator = Evaluator()
+            with self.profiler.stage("model_load_wln_evaluator"):
+                from askcos.synthetic.evaluation.evaluator import Evaluator
+                self.evaluator = Evaluator()
 
     def preprocess_graph(self, target, graph):
         """
@@ -95,6 +111,7 @@ class ProcessChemOptimizer:
             target (str): target molecule SMILES
             graph (dict): tree builder reaction network in node-link format
         """
+        _t = self.profiler.start()
         nx_graph = nx.node_link_graph(graph, directed=True, multigraph=False, attrs=NODE_LINK_ATTRS)
         mol = Chem.MolFromSmiles(target)
         canonical_target = Chem.MolToSmiles(mol) if mol else target
@@ -133,17 +150,23 @@ class ProcessChemOptimizer:
                 self.ppg_dict[canon_id] = ppg
 
         self.target_list = target
+        self.profiler.stop("graph_preprocessing", _t)
+        self.profiler.set_size(
+            pruned_nodes=len(self.graph["nodes"]),
+            reaction_nodes=len(self.rxn_dict),
+            terminal_chemicals=len(self.start_set),
+        )
 
     def load_green_score(self, csv_path):
         """
         Load a greenness/desirability score table from a CSV file.
 
-        Expected columns: Name, CAS, SMILES, Score, Source
+        Expected columns: Name, CAS, SMILES, Score, Penalty, Source
+        (as written by combine_solvent_lists.py). Only SMILES and Penalty are used here.
 
-        Score ∈ {-1, 0, 1}:
-          -1 — avoid (hazardous / undesirable)
-           0 — neutral
-          +1 — preferred (green / desirable)
+        Penalty is the F4 penalty for the solvent: 0 preferred, 1 neutral, 2 avoid,
+        3 highly hazardous with the default mapping in combine_solvent_lists.py.
+        Penalties above MAX_SOLVENT_PENALTY are capped at it on load, so 3 becomes 2.
 
         SMILES are re-canonicalized via RDKit on load so lookups are robust to formatting differences.  Rows whose
         SMILES cannot be parsed are skipped with a warning.
@@ -151,7 +174,7 @@ class ProcessChemOptimizer:
         Args:
             csv_path (str): path to the CSV file (e.g. "extended_solvent_list.csv")
         """
-        self.green_score_dict = {}
+        self.solvent_penalty_dict = {}
         skipped = 0
         with open(csv_path, newline="") as f:
             reader = csv.DictReader(f)
@@ -163,23 +186,20 @@ class ProcessChemOptimizer:
                     skipped += 1
                     continue
                 canonical = Chem.MolToSmiles(mol, isomericSmiles=True)
-                self.green_score_dict[canonical] = int(row["Score"])
-        print(f"Loaded {len(self.green_score_dict)} greenness scores "
+                self.solvent_penalty_dict[canonical] = min(float(row["Penalty"]), self.MAX_SOLVENT_PENALTY)
+        print(f"Loaded {len(self.solvent_penalty_dict)} solvent penalties "
               f"from '{csv_path}' ({skipped} rows skipped).")
 
     def _solvent_score(self, smi):
-        """Return penalty score for a solvent SMILES on a 0–2 scale.
+        """Return the F4 penalty for a solvent SMILES, read from the CSV's Penalty column.
 
-        0 = safe, solvent-not-predicted (best), 1 = problematic, 2 = hazardous (worst)
-
-        Maps the raw CSV scores {+1, 0, -1} to the new scale.
+        0.0 if no solvent was predicted; 1.0 (neutral) if the solvent is not in the list.
         """
         if not smi:
             return 0.0  # no solvent predicted
         mol = Chem.MolFromSmiles(smi)
         canonical = Chem.MolToSmiles(mol, isomericSmiles=True) if mol else smi
-        raw = self.green_score_dict.get(canonical, 0)  # default neutral
-        return {1: 0.0, 0: 1.0, -1: 2.0}[raw]
+        return self.solvent_penalty_dict.get(canonical, 1.0)  # unlisted -> neutral
 
     def predict_and_evaluate_conditions(self):
         """
@@ -202,6 +222,7 @@ class ProcessChemOptimizer:
         for rxn in tqdm(self.rxn_dict.keys(), desc="predicting and evaluating conditions"):
             rcts = rxn.split(">>")[0]
             prd = rxn.split(">>")[1]
+            _t = self.profiler.start()
             try:
                 uncleaned_contexts = self.condition_recommender.get_n_conditions(
                     rxn, n=10, return_separate=True
@@ -209,8 +230,10 @@ class ProcessChemOptimizer:
             except Exception as e:
                 print(f"  [predict_and_evaluate_conditions] warning: {e} — defaulting to neutral for {rxn[:60]}")
                 uncleaned_contexts = []
+            self.profiler.stop("context_recommendation", _t, sample=True)
 
             # Evaluate feasibility for each condition set using WLN
+            _t = self.profiler.start()
             if uncleaned_contexts:
                 try:
                     contexts = self.condition_recommender.postprocess(uncleaned_contexts)
@@ -221,6 +244,7 @@ class ProcessChemOptimizer:
                     feasibility_scores = [0.0] * len(uncleaned_contexts)
             else:
                 feasibility_scores = []
+            self.profiler.stop("wln_forward_evaluation", _t, sample=True)
 
             # Score each candidate: score each solvent slot as a unit, combine: s1 + s2
             candidates = []  # list of (penalty, condition_set, feasibility)
@@ -252,6 +276,7 @@ class ProcessChemOptimizer:
         AE values > 1 (possible when unlisted reagents contribute atoms) are clamped to 1 so that the penalty stays
         in [0, 1].
         """
+        _t = self.profiler.start()
         self.rxn_ae_penalty = {}
         for rxn in self.rxn_dict:
             try:
@@ -264,6 +289,7 @@ class ProcessChemOptimizer:
                 self.rxn_ae_penalty[rxn] = 1.0 - min(ae, 1.0)
             except Exception:
                 self.rxn_ae_penalty[rxn] = 0.5  # neutral fallback
+        self.profiler.stop("atom_economy", _t)
         print(f"Atom economy penalties computed for {len(self.rxn_ae_penalty)} reactions.")
 
     def _build_lp_components(self):
@@ -281,6 +307,7 @@ class ProcessChemOptimizer:
                       chem_dict_targ, chem_dict_inter, chem_dict_start,
                       add_constraints_fn)
         """
+        _t = self.profiler.start()
         # Build encoded_rxn_dict from rxn_dict
         rxn_le = {}
         encoded_rxn_dict = {}
@@ -435,6 +462,7 @@ class ProcessChemOptimizer:
                     if feas == 0.0:
                         prob += opti[i][j] <= 0
 
+        self.profiler.stop("lp_variable_setup", _t)
         return (
             r, rb, opti, real_edg, dummy_edg,
             solv_penalty_lookup, feasibility_lookup, start_cost,
@@ -478,12 +506,16 @@ class ProcessChemOptimizer:
 
         print("\nComputing ideal point (5 single-objective minimization)...\n")
         for idx, expr in exprs.items():
+            _t = self.profiler.start()
             prob = LpProblem(f"F{idx}_min", LpMinimize)
             prob += expr
             add_constraints_fn(prob)
+            _build_wall = self.profiler.start()[0] - _t[0]
+            self.profiler.stop("milp_model_assembly", _t)
             with tempfile.TemporaryDirectory() as tmpdir:
                 prob.writeLP(os.path.join(tmpdir, f"f{idx}_min.lp"))
-                prob.solve()
+                prob.solve(SOLVER)
+            self.profiler.record_solve(f"F{idx}_min", prob, build_wall=_build_wall)
             raw_val = lp_value(prob.objective)
             if raw_val is None:
                 raise RuntimeError(
@@ -531,12 +563,16 @@ class ProcessChemOptimizer:
 
         print("Computing nadir point (5 single-objective maximization)...\n")
         for idx, expr in exprs.items():
+            _t = self.profiler.start()
             prob = LpProblem(f"F{idx}_max", LpMinimize)
             prob += -1 * expr   # minimize −F_i ≡ maximize F_i
             add_constraints_fn(prob)
+            _build_wall = self.profiler.start()[0] - _t[0]
+            self.profiler.stop("milp_model_assembly", _t)
             with tempfile.TemporaryDirectory() as tmpdir:
                 prob.writeLP(os.path.join(tmpdir, f"f{idx}_max.lp"))
-                prob.solve()
+                prob.solve(SOLVER)
+            self.profiler.record_solve(f"F{idx}_max", prob, build_wall=_build_wall)
             raw_val = lp_value(prob.objective)
             if raw_val is None:
                 raise RuntimeError(
@@ -549,7 +585,7 @@ class ProcessChemOptimizer:
         self.nadir_point = nadir
         return nadir
 
-    def optimize_on_graph(self, weights: object = None) -> None:
+    def optimize_on_graph(self, weights: object = None) -> dict:
         """
         Run multi-objective optimization combining F1, F2, F3, F4, F5.
 
@@ -564,6 +600,13 @@ class ProcessChemOptimizer:
                 w4 — weight for solvent greenness penalty       (F4)
                 w5 — weight for atom economy penalty            (F5)
                 Defaults to [0.2, 0.2, 0.2, 0.2, 0.2].
+
+        Returns:
+            dict: the weights, the raw values f1_raw … f5_raw, the normalized values f1_total … f5_total,
+            the weighted objective, and three route-level quantities for reporting and plotting:
+                f1_route_feas — product of the chosen per-step WLN feasibilities
+                f3_raw_g      — total starting-material cost in $/g
+                f5_route_ae   — route atom economy, MW(target) / Σ MW(starting materials), capped at 1
         """
         w1, w2, w3, w4, w5 = [float(w) for w in (weights or [0.2, 0.2, 0.2, 0.2, 0.2])]
 
@@ -605,15 +648,22 @@ class ProcessChemOptimizer:
             - w5 * _scale(5) * self.ideal_point[5]   # F5 offset
         )
 
+        _t = self.profiler.start()
         prob = LpProblem("RouteDesign", LpMinimize)
         prob += objective
         add_constraints_fn(prob)
+        _build_wall = self.profiler.start()[0] - _t[0]
+        self.profiler.stop("milp_model_assembly", _t)
 
         print("Optimization problem set up. Solving...")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             prob.writeLP(os.path.join(tmpdir, "askcos_optimization_prob.lp"))
-            prob.solve()
+            prob.solve(SOLVER)
+        self.profiler.record_solve(
+            f"scalarized_w={list(weights) if weights is not None else 'default'}",
+            prob, build_wall=_build_wall,
+        )
 
         selected_rxns_id_list = []
         used_start = set()
@@ -658,6 +708,15 @@ class ProcessChemOptimizer:
             for i in selected_rxns_id_list
         )
         f5_raw = sum(self.rxn_ae_penalty.get(rxn_le[i], 0.5) for i in selected_rxns_id_list)
+
+        # Route-level quantities for reporting (not used by the MILP)
+        f1_route_feas = 1.0
+        for i in selected_rxns_id_list:
+            f1_route_feas *= feasibility_lookup[i].get(selected_cond_option.get(i, 0), 0.0)
+        f3_raw_g = sum(self.ppg_dict.get(s, 0.0) for s in used_start)
+        _mw_sm_sum = sum(molecular_weight_cached(s) for s in used_start)
+        f5_route_ae = (min(molecular_weight_cached(self.target_list) / _mw_sm_sum, 1.0)
+                       if _mw_sm_sum > 0 else 0.0)
 
         # Normalize to [0, 1] for reporting (min-max normalization)
         def _norm(i, raw):
@@ -717,16 +776,36 @@ class ProcessChemOptimizer:
         for smi in used_start:
             print(f"${self.ppg_dict.get(smi, 0.0):.0f}/g  {smi}")
 
+        return {
+            "weights": [w1, w2, w3, w4, w5],
+            "f1_raw": f1_raw,
+            "f1_route_feas": f1_route_feas,
+            "f2_raw": f2_raw,
+            "f3_raw": f3_raw,
+            "f3_raw_g": f3_raw_g,
+            "f4_raw": f4_raw,
+            "f5_raw": f5_raw,
+            "f5_route_ae": f5_route_ae,
+            "f1_total": f1_total,
+            "f2_total": f2_total,
+            "f3_total": f3_total,
+            "f4_total": f4_total,
+            "f5_total": f5_total,
+            "weighted_obj": w1*f1_total + w2*f2_total + w3*f3_total + w4*f4_total + w5*f5_total,
+        }
+
 
 if __name__ == "__main__":
     import json
 
-    with open(os.path.join("network_doravirine.json"), "r") as f:
+    network_file = "network_doravirine.json"
+    with open(os.path.join(network_file), "r") as f:
         network_data = json.load(f)
 
     target = network_data["dispGraph"]["nodes"][0]["smiles"]
 
     opt = ProcessChemOptimizer()
+    opt.profiler.label = network_file.replace("network_", "").replace(".json", "")
     opt.load_green_score(os.path.join("extended_solvent_list.csv"))
     opt.load()
     opt.preprocess_graph(target, network_data["dataGraph"])
@@ -751,3 +830,8 @@ if __name__ == "__main__":
     for w in weight_configs:
         print(f"\n=== weights: {w} ===\n")
         opt.optimize_on_graph(weights=w)
+
+    # End-to-end runtime accounting (reviewer request: tractability evidence)
+    opt.profiler.set_size(weight_configs=len(weight_configs))
+    opt.profiler.print_report()
+    opt.profiler.to_json("runtime_" + opt.profiler.label + ".json")
